@@ -2380,20 +2380,146 @@ body {
 }
 
 @media (max-width: 600px) {
-  .spot-cards-grid {
+  .topbar {
+    padding: 8px 10px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .topbar-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .lobby-shell,
+  .table-workspace {
+    padding: 10px 8px 20px;
+  }
+  .lobby-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .lobby-tabs::-webkit-scrollbar { display: none; }
+  .lobby-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 40px;
+  }
+  .stakes-grid,
+  .cash-options,
+  .stats-grid,
+  .spot-cards-grid,
+  .mtt-summary-grid {
     grid-template-columns: 1fr;
   }
   .poker-table {
-    height: 380px;
+    height: 360px;
+    border-radius: 140px;
   }
   .table-rail {
-    inset: 34px 24px;
+    inset: 28px 14px;
+    border-radius: 120px;
   }
   .card-slot {
-    width: 48px;
-    height: 68px;
+    width: 42px;
+    height: 60px;
+  }
+  .community-cards {
+    gap: 5px;
+    min-height: 64px;
+  }
+  .second-board .card-slot {
+    width: 34px;
+    height: 48px;
+  }
+  .card-rank { font-size: 12px; }
+  .card-center-suit { font-size: 18px; }
+  .seat-node {
+    width: 108px;
+  }
+  .seat-card {
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .seat-avatar {
+    width: 24px;
+    height: 24px;
+    font-size: 11px;
+  }
+  .seat-name,
+  .seat-stack {
+    font-size: 11px;
+  }
+  .seat-hud {
+    font-size: 9px;
+  }
+  .hole-card {
+    width: 32px;
+    height: 46px;
+  }
+  .seat-pos-0 .hole-card {
+    width: 42px;
+    height: 60px;
+  }
+  .controls-dock {
+    padding: 10px;
+    gap: 10px;
+  }
+  .action-buttons-row .btn,
+  .quick-bet-row .btn {
+    min-height: 44px;
+  }
+  .quick-bet-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .modal-box,
+  .modal-wide,
+  .modal-xl {
+    width: 96vw;
+    max-width: 96vw;
+    max-height: 92dvh;
+    padding: 14px;
+  }
+  .ranges-grid {
+    gap: 2px;
+  }
+  .range-cell {
+    font-size: 9px;
+    padding: 2px 0;
+  }
+  .toast-container {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    max-width: none;
+  }
+}
+
+@media (max-width: 430px) {
+  .poker-table {
+    height: 330px;
   }
   .seat-node {
-    width: 124px;
+    width: 94px;
+  }
+  .seat-hud {
+    display: none;
+  }
+  .card-slot {
+    width: 36px;
+    height: 52px;
+  }
+  .hole-card {
+    width: 28px;
+    height: 40px;
+  }
+  .seat-pos-0 .hole-card {
+    width: 38px;
+    height: 54px;
   }
 }

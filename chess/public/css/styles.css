@@ -744,11 +744,87 @@ body::before {
 }
 
 @media (max-width: 640px) {
-  .arena-layout {
+  .topbar {
+    padding: 8px 10px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .topbar-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .main-shell {
+    padding: 12px 10px 24px;
+  }
+  .lobby-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .lobby-tabs::-webkit-scrollbar { display: none; }
+  .lobby-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 40px;
+  }
+  .bot-grid,
+  .time-controls-grid,
+  .form-grid,
+  .stats-grid {
     grid-template-columns: 1fr;
   }
+  .arena-layout {
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 8px;
+  }
   .eval-bar-container {
-    display: none;
+    width: 16px;
+    height: calc(100vw - 44px);
+    max-height: 420px;
+    margin-top: 48px;
+  }
+  .eval-bar-text {
+    font-size: 8px;
+    writing-mode: vertical-rl;
+    padding: 2px 0;
+  }
+  .board-column {
+    min-width: 0;
+    width: 100%;
+  }
+  .player-bar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .clock-box {
+    min-width: 72px;
+    font-size: 16px;
+    padding: 6px 8px;
+  }
+  .board-controls {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .board-controls .btn {
+    flex: 1 1 calc(50% - 6px);
+    min-height: 42px;
+    justify-content: center;
+  }
+  .modal-card {
+    width: 96vw;
+    max-width: 96vw;
+    max-height: 92dvh;
+    padding: 16px;
+  }
+  .toast-container {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    max-width: none;
   }
 }
 

@@ -132,7 +132,7 @@ function saveTournament(t) {
   });
 
   db.prepare(`
-    UPDATE tournaments SET
+    UPDATE arena_chess_tournaments SET
       status = ?,
       current_round = ?,
       state_json = ?,
@@ -143,7 +143,7 @@ function saveTournament(t) {
 
 function loadTournament(id) {
   const db = getDb();
-  const row = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(id);
+  const row = db.prepare('SELECT * FROM arena_chess_tournaments WHERE id = ?').get(id);
   if (!row) return null;
   const parsed = JSON.parse(row.state_json);
   return {
@@ -219,7 +219,7 @@ function finalizeTournament(t) {
 
 export function listTournaments() {
   const db = getDb();
-  const rows = db.prepare('SELECT * FROM tournaments ORDER BY created_at DESC LIMIT 20').all();
+  const rows = db.prepare('SELECT * FROM arena_chess_tournaments ORDER BY created_at DESC LIMIT 20').all();
   let active = null;
   const history = [];
 
@@ -247,7 +247,7 @@ export function createTournament({
   timeControl = 'BLITZ_3_2',
 } = {}) {
   const db = getDb();
-  const existingActive = db.prepare("SELECT id FROM tournaments WHERE status = 'ACTIVE'").get();
+  const existingActive = db.prepare("SELECT id FROM arena_chess_tournaments WHERE status = 'ACTIVE'").get();
   if (existingActive) {
     throw makeError(409, 'TOURNAMENT_ALREADY_ACTIVE', 'Já existe um torneio ativo');
   }
@@ -306,7 +306,7 @@ export function createTournament({
   };
 
   db.prepare(`
-    INSERT INTO tournaments (id, name, format, entry_fee, prize_pool, status, current_round, total_rounds, state_json)
+    INSERT INTO arena_chess_tournaments (id, name, format, entry_fee, prize_pool, status, current_round, total_rounds, state_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     t.id, t.name, t.format, t.entryFee, t.prizePool, t.status, t.currentRound, t.totalRounds,

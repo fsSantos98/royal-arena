@@ -58,7 +58,7 @@ export class HandHistoryStore {
     const timestamp = hand.timestamp || new Date().toISOString();
 
     db.prepare(
-      `INSERT OR REPLACE INTO hands (
+      `INSERT OR REPLACE INTO arena_poker_hands (
         id, session_id, hand_number, timestamp, mode, table_size,
         small_blind, big_blind, hero_position, hero_cards_json,
         board_json, second_board_json, total_pot, hero_profit,
@@ -100,7 +100,7 @@ export class HandHistoryStore {
         .prepare(
           `SELECT id, session_id, hand_number, timestamp, mode, small_blind, big_blind,
                   hero_position, hero_cards_json, board_json, total_pot, hero_profit, coach_worst_grade
-           FROM hands
+           FROM arena_poker_hands
            ORDER BY timestamp DESC, rowid DESC
            LIMIT ?`
         )
@@ -110,7 +110,7 @@ export class HandHistoryStore {
         .prepare(
           `SELECT id, session_id, hand_number, timestamp, mode, small_blind, big_blind,
                   hero_position, hero_cards_json, board_json, total_pot, hero_profit, coach_worst_grade
-           FROM hands
+           FROM arena_poker_hands
            WHERE coach_worst_grade = ?
            ORDER BY timestamp DESC, rowid DESC
            LIMIT ?`
@@ -136,7 +136,7 @@ export class HandHistoryStore {
 
   getHandById(id) {
     const db = this._getDb();
-    const r = db.prepare('SELECT * FROM hands WHERE id = ?').get(id);
+    const r = db.prepare('SELECT * FROM arena_poker_hands WHERE id = ?').get(id);
     if (!r) return null;
 
     return {
@@ -163,7 +163,7 @@ export class HandHistoryStore {
 
   getHudCounters(playerKey = 'human') {
     const db = this._getDb();
-    const row = db.prepare('SELECT * FROM hud_stats WHERE player_key = ?').get(playerKey);
+    const row = db.prepare('SELECT * FROM arena_poker_hud_stats WHERE player_key = ?').get(playerKey);
     if (!row) {
       return {
         handsPlayed: 0,
@@ -207,7 +207,7 @@ export class HandHistoryStore {
     const now = new Date().toISOString();
 
     db.prepare(
-      `INSERT INTO hud_stats (
+      `INSERT INTO arena_poker_hud_stats (
         player_key, hands_played, vpip_count, pfr_count,
         three_bet_opps, three_bet_count, cbet_opps, cbet_count,
         aggressive_actions, passive_calls, updated_at

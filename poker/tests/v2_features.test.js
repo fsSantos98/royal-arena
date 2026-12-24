@@ -158,7 +158,7 @@ describe('v2: SQLite Persistence & Wallet History', () => {
       .all()
       .map((r) => r.name);
 
-    for (const expected of ['wallet', 'transactions', 'hands', 'hud_stats']) {
+    for (const expected of ['arena_poker_wallet', 'arena_poker_transactions', 'arena_poker_hands', 'arena_poker_hud_stats']) {
       assert.ok(tables.includes(expected), `Tabela "${expected}" deve existir no SQLite`);
     }
   });

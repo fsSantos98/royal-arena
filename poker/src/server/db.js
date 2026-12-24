@@ -4,10 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'poker.db');
+const SANTMENU_DB_PATH = 'c:/Projetos Node/SantMenu/data/santmenu.db';
+export const DEFAULT_DB_PATH = process.env.ROYAL_ARENA_DB
+  || (fsSync.existsSync(path.dirname(SANTMENU_DB_PATH))
+    ? SANTMENU_DB_PATH
+    : path.resolve(__dirname, '..', '..', 'data', 'poker.db'));
 
 const SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS wallet (
+CREATE TABLE IF NOT EXISTS arena_poker_wallet (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   version INTEGER NOT NULL DEFAULT 1,
   balance REAL NOT NULL DEFAULT 1000.00,
@@ -22,7 +26,7 @@ CREATE TABLE IF NOT EXISTS wallet (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS transactions (
+CREATE TABLE IF NOT EXISTS arena_poker_transactions (
   id TEXT PRIMARY KEY,
   timestamp TEXT NOT NULL,
   type TEXT NOT NULL,
@@ -31,7 +35,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   description TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS hands (
+CREATE TABLE IF NOT EXISTS arena_poker_hands (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,
   hand_number INTEGER NOT NULL,
@@ -52,10 +56,10 @@ CREATE TABLE IF NOT EXISTS hands (
   winners_json TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_hands_timestamp ON hands(timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_hands_grade ON hands(coach_worst_grade);
+CREATE INDEX IF NOT EXISTS idx_arena_poker_hands_timestamp ON arena_poker_hands(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_arena_poker_hands_grade ON arena_poker_hands(coach_worst_grade);
 
-CREATE TABLE IF NOT EXISTS hud_stats (
+CREATE TABLE IF NOT EXISTS arena_poker_hud_stats (
   player_key TEXT PRIMARY KEY,
   hands_played INTEGER NOT NULL DEFAULT 0,
   vpip_count INTEGER NOT NULL DEFAULT 0,

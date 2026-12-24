@@ -68,7 +68,7 @@ export class WalletStore {
 
   _ensureSqliteSeeded() {
     const db = this._db;
-    const row = db.prepare('SELECT COUNT(*) AS count FROM wallet WHERE id = 1').get();
+    const row = db.prepare('SELECT COUNT(*) AS count FROM arena_poker_wallet WHERE id = 1').get();
     if (row && row.count > 0) return;
 
     // Migração automática de wallet.json no mesmo diretório se existir
@@ -95,7 +95,7 @@ export class WalletStore {
     db.exec('BEGIN');
     try {
       db.prepare(
-        `INSERT INTO wallet (
+        `INSERT INTO arena_poker_wallet (
           id, version, balance, currency,
           total_deposited, total_wagered, total_won, net_profit,
           hands_played, tournaments_played, tournaments_cashed, updated_at
@@ -115,7 +115,7 @@ export class WalletStore {
       );
 
       const insertTx = db.prepare(
-        `INSERT OR IGNORE INTO transactions (id, timestamp, type, amount, balance_after, description)
+        `INSERT OR IGNORE INTO arena_poker_transactions (id, timestamp, type, amount, balance_after, description)
          VALUES (?, ?, ?, ?, ?, ?)`
       );
       const txs = Array.isArray(seedData.transactions) ? seedData.transactions : [];
@@ -138,11 +138,11 @@ export class WalletStore {
 
   _readSqliteWallet() {
     const db = this._getDb();
-    const w = db.prepare('SELECT * FROM wallet WHERE id = 1').get();
+    const w = db.prepare('SELECT * FROM arena_poker_wallet WHERE id = 1').get();
     const txs = db
       .prepare(
         `SELECT id, timestamp, type, amount, balance_after AS balanceAfter, description
-         FROM transactions
+         FROM arena_poker_transactions
          ORDER BY rowid DESC
          LIMIT 50`
       )
@@ -223,7 +223,7 @@ export class WalletStore {
       const rows = db
         .prepare(
           `SELECT timestamp, type, amount, balance_after AS balanceAfter, description
-           FROM transactions
+           FROM arena_poker_transactions
            ORDER BY rowid DESC
            LIMIT ?`
         )
@@ -267,14 +267,14 @@ export class WalletStore {
       const now = new Date().toISOString();
       db.exec('BEGIN');
       try {
-        const w = db.prepare('SELECT balance, total_deposited FROM wallet WHERE id = 1').get();
+        const w = db.prepare('SELECT balance, total_deposited FROM arena_poker_wallet WHERE id = 1').get();
         const newBalance = roundMoney(w.balance + amount);
         const newDeposited = roundMoney(w.total_deposited + amount);
         db.prepare(
-          'UPDATE wallet SET balance = ?, total_deposited = ?, updated_at = ? WHERE id = 1'
+          'UPDATE arena_poker_wallet SET balance = ?, total_deposited = ?, updated_at = ? WHERE id = 1'
         ).run(newBalance, newDeposited, now);
         db.prepare(
-          `INSERT INTO transactions (id, timestamp, type, amount, balance_after, description)
+          `INSERT INTO arena_poker_transactions (id, timestamp, type, amount, balance_after, description)
            VALUES (?, ?, 'TOP_UP', ?, ?, ?)`
         ).run(
           createTxId(),
@@ -319,7 +319,7 @@ export class WalletStore {
       const now = new Date().toISOString();
       db.exec('BEGIN');
       try {
-        const w = db.prepare('SELECT balance FROM wallet WHERE id = 1').get();
+        const w = db.prepare('SELECT balance FROM arena_poker_wallet WHERE id = 1').get();
         if (w.balance < amount) {
           throw new WalletError(
             'INSUFFICIENT_FUNDS',
@@ -328,12 +328,12 @@ export class WalletStore {
           );
         }
         const newBalance = roundMoney(w.balance - amount);
-        db.prepare('UPDATE wallet SET balance = ?, updated_at = ? WHERE id = 1').run(
+        db.prepare('UPDATE arena_poker_wallet SET balance = ?, updated_at = ? WHERE id = 1').run(
           newBalance,
           now
         );
         db.prepare(
-          `INSERT INTO transactions (id, timestamp, type, amount, balance_after, description)
+          `INSERT INTO arena_poker_transactions (id, timestamp, type, amount, balance_after, description)
            VALUES (?, ?, ?, ?, ?, ?)`
         ).run(createTxId(), now, type, -amount, newBalance, description);
         db.exec('COMMIT');
@@ -381,14 +381,14 @@ export class WalletStore {
       const now = new Date().toISOString();
       db.exec('BEGIN');
       try {
-        const w = db.prepare('SELECT balance FROM wallet WHERE id = 1').get();
+        const w = db.prepare('SELECT balance FROM arena_poker_wallet WHERE id = 1').get();
         const newBalance = roundMoney(w.balance + amount);
-        db.prepare('UPDATE wallet SET balance = ?, updated_at = ? WHERE id = 1').run(
+        db.prepare('UPDATE arena_poker_wallet SET balance = ?, updated_at = ? WHERE id = 1').run(
           newBalance,
           now
         );
         db.prepare(
-          `INSERT INTO transactions (id, timestamp, type, amount, balance_after, description)
+          `INSERT INTO arena_poker_transactions (id, timestamp, type, amount, balance_after, description)
            VALUES (?, ?, ?, ?, ?, ?)`
         ).run(createTxId(), now, type, amount, newBalance, description);
         db.exec('COMMIT');
@@ -422,13 +422,13 @@ export class WalletStore {
       db.exec('BEGIN');
       try {
         const w = db
-          .prepare('SELECT total_wagered, total_won, hands_played FROM wallet WHERE id = 1')
+          .prepare('SELECT total_wagered, total_won, hands_played FROM arena_poker_wallet WHERE id = 1')
           .get();
         const newWagered = roundMoney(w.total_wagered + wagered);
         const newWon = roundMoney(w.total_won + won);
         const newProfit = roundMoney(newWon - newWagered);
         db.prepare(
-          `UPDATE wallet
+          `UPDATE arena_poker_wallet
            SET hands_played = ?, total_wagered = ?, total_won = ?, net_profit = ?, updated_at = ?
            WHERE id = 1`
         ).run(w.hands_played + 1, newWagered, newWon, newProfit, now);
@@ -456,7 +456,7 @@ export class WalletStore {
       const db = this._getDb();
       const now = new Date().toISOString();
       db.prepare(
-        `UPDATE wallet
+        `UPDATE arena_poker_wallet
          SET tournaments_played = tournaments_played + 1,
              tournaments_cashed = tournaments_cashed + ?,
              updated_at = ?

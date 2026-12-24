@@ -2380,16 +2380,21 @@ body {
 }
 
 @media (max-width: 600px) {
-  .topbar {
+  .top-bar {
     padding: 8px 10px;
     gap: 8px;
     flex-wrap: wrap;
+    height: auto;
   }
-  .topbar-actions {
+  .top-bar-actions {
     width: 100%;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px;
+  }
+  .arena-prefs {
+    flex-wrap: wrap;
+    gap: 4px;
   }
   .lobby-shell,
   .table-workspace {

@@ -40,14 +40,14 @@ function formatProfile(row) {
 
 export function getProfile() {
   const db = getDb();
-  const row = db.prepare('SELECT * FROM profile WHERE id = 1').get();
+  const row = db.prepare('SELECT * FROM arena_chess_profile WHERE id = 1').get();
   return formatProfile(row);
 }
 
 export function getRecentTransactions(limit = 20) {
   const db = getDb();
   return db
-    .prepare('SELECT * FROM transactions ORDER BY id DESC LIMIT ?')
+    .prepare('SELECT * FROM arena_chess_transactions ORDER BY id DESC LIMIT ?')
     .all(limit);
 }
 
@@ -60,13 +60,13 @@ export function updateUsername(username) {
     throw err;
   }
   const db = getDb();
-  db.prepare("UPDATE profile SET username = ?, updated_at = datetime('now') WHERE id = 1").run(clean);
+  db.prepare("UPDATE arena_chess_profile SET username = ?, updated_at = datetime('now') WHERE id = 1").run(clean);
   return getProfile();
 }
 
 export function addCoinsTransaction(type, amount, description, refId = null) {
   const db = getDb();
-  const row = db.prepare('SELECT arena_coins FROM profile WHERE id = 1').get();
+  const row = db.prepare('SELECT arena_coins FROM arena_chess_profile WHERE id = 1').get();
   const newBalance = row.arena_coins + amount;
   if (newBalance < 0) {
     const err = new Error('Saldo insuficiente de Arena Coins');
@@ -75,14 +75,14 @@ export function addCoinsTransaction(type, amount, description, refId = null) {
     throw err;
   }
 
-  db.prepare("UPDATE profile SET arena_coins = ?, updated_at = datetime('now') WHERE id = 1").run(newBalance);
+  db.prepare("UPDATE arena_chess_profile SET arena_coins = ?, updated_at = datetime('now') WHERE id = 1").run(newBalance);
   const info = db
     .prepare(
-      'INSERT INTO transactions (type, amount, balance_after, description, ref_id) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO arena_chess_transactions (type, amount, balance_after, description, ref_id) VALUES (?, ?, ?, ?, ?)'
     )
     .run(type, amount, newBalance, description, refId);
 
-  const transaction = db.prepare('SELECT * FROM transactions WHERE id = ?').get(info.lastInsertRowid);
+  const transaction = db.prepare('SELECT * FROM arena_chess_transactions WHERE id = ?').get(info.lastInsertRowid);
   return { profile: getProfile(), transaction };
 }
 
@@ -100,14 +100,14 @@ export function topupCoins(amount = 500) {
 
 function applyXpAndLevel(xpToAdd) {
   const db = getDb();
-  const row = db.prepare('SELECT xp, level FROM profile WHERE id = 1').get();
+  const row = db.prepare('SELECT xp, level FROM arena_chess_profile WHERE id = 1').get();
   let xp = row.xp + xpToAdd;
   let level = row.level;
   while (xp >= nextLevelXp(level)) {
     xp -= nextLevelXp(level);
     level += 1;
   }
-  db.prepare("UPDATE profile SET xp = ?, level = ?, updated_at = datetime('now') WHERE id = 1").run(xp, level);
+  db.prepare("UPDATE arena_chess_profile SET xp = ?, level = ?, updated_at = datetime('now') WHERE id = 1").run(xp, level);
 }
 
 export function recordGameResult({
@@ -157,7 +157,7 @@ export function recordGameResult({
   else coinsEarned = 5;
 
   db.prepare(`
-    INSERT INTO games (
+    INSERT INTO arena_chess_games (
       id, mode, player_color, opponent_name, opponent_elo, time_control,
       result, termination, elo_delta, accuracy_pct, acpl, pgn, final_fen, moves_json
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -168,7 +168,7 @@ export function recordGameResult({
   );
 
   db.prepare(`
-    UPDATE profile SET
+    UPDATE arena_chess_profile SET
       elo_rating = ?,
       games_played = ?,
       wins = ?,
@@ -190,7 +190,7 @@ export function recordGameResult({
 export function recordPuzzleAttempt({ puzzleId, theme, rating, solved, elapsedMs = null, usedHint = false }) {
   const db = getDb();
   const profile = getProfile();
-  const existing = db.prepare('SELECT * FROM puzzle_progress WHERE puzzle_id = ?').get(puzzleId);
+  const existing = db.prepare('SELECT * FROM arena_chess_puzzle_progress WHERE puzzle_id = ?').get(puzzleId);
 
   const score = solved ? 1 : 0;
   const ratingDelta = calculateEloDelta(profile.tactical_rating, rating, score);
@@ -204,7 +204,7 @@ export function recordPuzzleAttempt({ puzzleId, theme, rating, solved, elapsedMs
           : elapsedMs
         : existing.best_time_ms;
     db.prepare(`
-      UPDATE puzzle_progress SET
+      UPDATE arena_chess_puzzle_progress SET
         status = ?,
         attempts = attempts + 1,
         best_time_ms = ?,
@@ -213,7 +213,7 @@ export function recordPuzzleAttempt({ puzzleId, theme, rating, solved, elapsedMs
     `).run(solved ? 'SOLVED' : existing.status, bestTime, puzzleId);
   } else {
     db.prepare(`
-      INSERT INTO puzzle_progress (puzzle_id, theme, rating, status, attempts, best_time_ms)
+      INSERT INTO arena_chess_puzzle_progress (puzzle_id, theme, rating, status, attempts, best_time_ms)
       VALUES (?, ?, ?, ?, 1, ?)
     `).run(puzzleId, theme, rating, solved ? 'SOLVED' : 'FAILED', solved ? elapsedMs : null);
   }
@@ -222,7 +222,7 @@ export function recordPuzzleAttempt({ puzzleId, theme, rating, solved, elapsedMs
   if (solved) {
     const firstSolve = !existing || existing.status !== 'SOLVED';
     db.prepare(`
-      UPDATE profile SET
+      UPDATE arena_chess_profile SET
         tactical_rating = ?,
         puzzles_solved = puzzles_solved + ?,
         updated_at = datetime('now')
@@ -235,7 +235,7 @@ export function recordPuzzleAttempt({ puzzleId, theme, rating, solved, elapsedMs
       addCoinsTransaction('PUZZLE_BONUS', coinsEarned, `Puzzle resolvido (${theme})`, puzzleId);
     }
   } else {
-    db.prepare("UPDATE profile SET tactical_rating = ?, updated_at = datetime('now') WHERE id = 1").run(newTacticalRating);
+    db.prepare("UPDATE arena_chess_profile SET tactical_rating = ?, updated_at = datetime('now') WHERE id = 1").run(newTacticalRating);
   }
 
   return { ratingDelta, coinsEarned, tacticalRating: newTacticalRating };
@@ -245,7 +245,7 @@ export function getPuzzleStats() {
   const db = getDb();
   const profile = getProfile();
   const rows = db
-    .prepare("SELECT theme, COUNT(*) as cnt FROM puzzle_progress WHERE status = 'SOLVED' GROUP BY theme")
+    .prepare("SELECT theme, COUNT(*) as cnt FROM arena_chess_puzzle_progress WHERE status = 'SOLVED' GROUP BY theme")
     .all();
   const byTheme = {};
   for (const r of rows) {
@@ -262,7 +262,7 @@ export function awardTrophy(trophy) {
   const db = getDb();
   const profile = getProfile();
   const trophies = [...profile.trophies, { ...trophy, awardedAt: new Date().toISOString() }];
-  db.prepare("UPDATE profile SET trophies_json = ?, updated_at = datetime('now') WHERE id = 1").run(
+  db.prepare("UPDATE arena_chess_profile SET trophies_json = ?, updated_at = datetime('now') WHERE id = 1").run(
     JSON.stringify(trophies)
   );
   return getProfile();
@@ -278,11 +278,11 @@ export function listGames({ limit = 20, offset = 0, mode = 'ALL' } = {}) {
       .prepare(`
         SELECT id, mode, player_color, opponent_name, opponent_elo, time_control,
                result, termination, elo_delta, accuracy_pct, acpl, created_at
-        FROM games WHERE mode = ?
+        FROM arena_chess_games WHERE mode = ?
         ORDER BY created_at DESC LIMIT ? OFFSET ?
       `)
       .all(mode, lim, off);
-    const totalRow = db.prepare('SELECT COUNT(*) as total FROM games WHERE mode = ?').get(mode);
+    const totalRow = db.prepare('SELECT COUNT(*) as total FROM arena_chess_games WHERE mode = ?').get(mode);
     return { games, total: totalRow.total };
   }
 
@@ -290,17 +290,17 @@ export function listGames({ limit = 20, offset = 0, mode = 'ALL' } = {}) {
     .prepare(`
       SELECT id, mode, player_color, opponent_name, opponent_elo, time_control,
              result, termination, elo_delta, accuracy_pct, acpl, created_at
-      FROM games
+      FROM arena_chess_games
       ORDER BY created_at DESC LIMIT ? OFFSET ?
     `)
     .all(lim, off);
-  const totalRow = db.prepare('SELECT COUNT(*) as total FROM games').get();
+  const totalRow = db.prepare('SELECT COUNT(*) as total FROM arena_chess_games').get();
   return { games, total: totalRow.total };
 }
 
 export function getGameById(id) {
   const db = getDb();
-  const row = db.prepare('SELECT * FROM games WHERE id = ?').get(id);
+  const row = db.prepare('SELECT * FROM arena_chess_games WHERE id = ?').get(id);
   if (!row) return null;
   let moves = [];
   try {

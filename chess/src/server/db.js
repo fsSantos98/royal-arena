@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 let dbInstance = null;
 
 const SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS profile (
+CREATE TABLE IF NOT EXISTS arena_chess_profile (
   id              INTEGER PRIMARY KEY CHECK (id = 1),
   username        TEXT    NOT NULL DEFAULT 'Player',
   elo_rating      INTEGER NOT NULL DEFAULT 1200,
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS profile (
   updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS transactions (
+CREATE TABLE IF NOT EXISTS arena_chess_transactions (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   type          TEXT    NOT NULL CHECK (type IN ('TOURNAMENT_ENTRY', 'TOURNAMENT_PRIZE', 'PUZZLE_BONUS', 'TRAINING_BONUS', 'MATCH_REWARD', 'TOPUP')),
   amount        INTEGER NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS games (
+CREATE TABLE IF NOT EXISTS arena_chess_games (
   id              TEXT    PRIMARY KEY,
   mode            TEXT    NOT NULL CHECK (mode IN ('QUICK_MATCH', 'COACH_MODE', 'OPENING_TRAINER', 'TOURNAMENT', 'LAN')),
   player_color    TEXT    NOT NULL CHECK (player_color IN ('w', 'b')),
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS games (
   created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS puzzle_progress (
+CREATE TABLE IF NOT EXISTS arena_chess_puzzle_progress (
   puzzle_id       TEXT    PRIMARY KEY,
   theme           TEXT    NOT NULL,
   rating          INTEGER NOT NULL,
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS puzzle_progress (
   solved_at       TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS tournaments (
+CREATE TABLE IF NOT EXISTS arena_chess_tournaments (
   id              TEXT    PRIMARY KEY,
   name            TEXT    NOT NULL,
   format          TEXT    NOT NULL CHECK (format IN ('SWISS_4', 'SWISS_6', 'ARENA_CUP')),
@@ -75,11 +75,18 @@ CREATE TABLE IF NOT EXISTS tournaments (
   completed_at    TEXT
 );
 
-CREATE INDEX IF NOT EXISTS idx_games_created_at ON games(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_transactions_created_at ON transactions(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_arena_chess_games_created_at ON arena_chess_games(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_arena_chess_transactions_created_at ON arena_chess_transactions(created_at DESC);
 `;
 
-export function initDb(dbPath = process.env.CHESS_DB_PATH || path.join(process.cwd(), 'data', 'chess.db')) {
+const SANTMENU_DB_PATH = 'c:/Projetos Node/SantMenu/data/santmenu.db';
+const DEFAULT_CHESS_DB = process.env.ROYAL_ARENA_DB
+  || process.env.CHESS_DB_PATH
+  || (fs.existsSync(path.dirname(SANTMENU_DB_PATH))
+    ? SANTMENU_DB_PATH
+    : path.join(process.cwd(), 'data', 'chess.db'));
+
+export function initDb(dbPath = DEFAULT_CHESS_DB) {
   if (dbInstance) {
     return dbInstance;
   }
@@ -94,7 +101,7 @@ export function initDb(dbPath = process.env.CHESS_DB_PATH || path.join(process.c
   }
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA_SQL);
-  db.exec('INSERT OR IGNORE INTO profile (id) VALUES (1);');
+  db.exec('INSERT OR IGNORE INTO arena_chess_profile (id) VALUES (1);');
 
   dbInstance = db;
   return dbInstance;

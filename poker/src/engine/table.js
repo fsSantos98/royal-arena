@@ -7,7 +7,10 @@ import {
   TOURNAMENT_TYPES,
   BLIND_LEVELS,
   TRAINING_CONFIG,
-  SPOT_SCENARIOS
+  SPOT_SCENARIOS,
+  ALL_IN_OR_FOLD_CONFIG,
+  BOSS_RUSH_STAGES,
+  BOSS_RUSH_CONFIG
 } from './rules.js';
 import { AI_SEAT_NAMES } from '../ai/profiles.js';
 import { decideAiAction } from '../ai/gtoEngine.js';
@@ -42,9 +45,16 @@ function getSeatOrderNames(count) {
 export class PokerTable {
   constructor(config) {
     this.sessionId = config.sessionId || createSessionId();
-    this.mode = config.mode || 'CASH'; // CASH | TOURNAMENT | TRAINING | SPOT_TRAINER
-    this.tableSize = config.tableSize === 'HEADS_UP' ? 'HEADS_UP' : '6MAX';
-    this.seatCount = this.tableSize === 'HEADS_UP' ? 2 : 6;
+    this.mode = config.mode || 'CASH'; // CASH | TOURNAMENT | TRAINING | SPOT_TRAINER | ALL_IN_OR_FOLD | BOSS_RUSH
+    this.tableSize =
+      this.mode === 'ALL_IN_OR_FOLD'
+        ? '4MAX'
+        : this.mode === 'BOSS_RUSH'
+          ? 'HEADS_UP'
+          : config.tableSize === 'HEADS_UP'
+            ? 'HEADS_UP'
+            : '6MAX';
+    this.seatCount = this.tableSize === 'HEADS_UP' ? 2 : this.tableSize === '4MAX' ? 4 : 6;
     this.coachEnabled = Boolean(
       config.coachEnabled || this.mode === 'TRAINING' || this.mode === 'SPOT_TRAINER'
     );
@@ -84,6 +94,10 @@ export class PokerTable {
     this.lastEvent = null;
     this.lastCoachFeedback = null;
     this.coachAnalysis = null;
+    this.botChat = null;
+    this.bossStage = this.mode === 'BOSS_RUSH' ? 1 : 0;
+    this.bossDefeatedAll = false;
+    this.bossJustDefeated = null;
 
     // Configuração de blinds e stacks iniciais
     let startingStack = 200;
@@ -141,6 +155,20 @@ export class PokerTable {
       startingStack = scenario.startingStack;
       aiStartingStack = scenario.startingStack;
       this.tournament = null;
+    } else if (this.mode === 'ALL_IN_OR_FOLD') {
+      this.smallBlind = ALL_IN_OR_FOLD_CONFIG.sb;
+      this.bigBlind = ALL_IN_OR_FOLD_CONFIG.bb;
+      this.ante = ALL_IN_OR_FOLD_CONFIG.ante;
+      startingStack = ALL_IN_OR_FOLD_CONFIG.startingStack;
+      aiStartingStack = ALL_IN_OR_FOLD_CONFIG.startingStack;
+      this.tournament = null;
+    } else if (this.mode === 'BOSS_RUSH') {
+      this.smallBlind = BOSS_RUSH_CONFIG.sb;
+      this.bigBlind = BOSS_RUSH_CONFIG.bb;
+      this.ante = BOSS_RUSH_CONFIG.ante;
+      startingStack = BOSS_RUSH_CONFIG.startingStack;
+      aiStartingStack = BOSS_RUSH_CONFIG.startingStack;
+      this.tournament = null;
     } else {
       // TRAINING
       this.smallBlind = TRAINING_CONFIG.sb;
@@ -183,11 +211,16 @@ export class PokerTable {
 
     for (let seat = 1; seat < this.seatCount; seat++) {
       let profileId = this.opponentProfile;
-      if (profileId === 'MIXED') {
+      if (this.mode === 'BOSS_RUSH' && seat === 1) {
+        profileId = BOSS_RUSH_STAGES[0].profile;
+      } else if (profileId === 'MIXED') {
         profileId = mixedProfiles[(seat - 1) % mixedProfiles.length];
       }
       const namePool = AI_SEAT_NAMES[profileId] || AI_SEAT_NAMES.GRANDMASTER_GTO;
-      let name = namePool.find((n) => !usedNames.has(n)) || `${profileId} ${seat}`;
+      let name =
+        this.mode === 'BOSS_RUSH' && seat === 1
+          ? BOSS_RUSH_STAGES[0].name
+          : namePool.find((n) => !usedNames.has(n)) || `${profileId} ${seat}`;
       usedNames.add(name);
 
       const isEmptySeat = this.isLan && !this.fillWithAi;
@@ -332,14 +365,28 @@ export class PokerTable {
       throw new Error('O torneio já foi encerrado.');
     }
 
-    // Em Cash Game, Training ou Spot Trainer, recarregar IAs/humano zerados para manter a mesa pronta
-    if (this.mode === 'CASH' || this.mode === 'TRAINING' || this.mode === 'SPOT_TRAINER') {
+    if (this.mode === 'BOSS_RUSH' && this.bossDefeatedAll) {
+      throw new Error('Você já derrotou todos os 5 Mestres da Torre!');
+    }
+
+    // Em Cash Game, Training, Spot Trainer, All-In or Fold ou Boss Rush, recarregar stacks zerados
+    if (
+      this.mode === 'CASH' ||
+      this.mode === 'TRAINING' ||
+      this.mode === 'SPOT_TRAINER' ||
+      this.mode === 'ALL_IN_OR_FOLD' ||
+      this.mode === 'BOSS_RUSH'
+    ) {
       const defaultStack =
         this.mode === 'CASH'
           ? this.stake.maxBuyIn
           : this.mode === 'SPOT_TRAINER'
             ? (SPOT_SCENARIOS[this.spotId] || SPOT_SCENARIOS.SHORT_STACK_15BB).startingStack
-            : TRAINING_CONFIG.startingStack;
+            : this.mode === 'ALL_IN_OR_FOLD'
+              ? ALL_IN_OR_FOLD_CONFIG.startingStack
+              : this.mode === 'BOSS_RUSH'
+                ? BOSS_RUSH_CONFIG.startingStack
+                : TRAINING_CONFIG.startingStack;
       for (const p of this.players) {
         if (p.isEmptySeat) continue;
         if (!p.isHuman && p.stack <= 0) {
@@ -347,9 +394,19 @@ export class PokerTable {
           p.status = 'ACTIVE';
         }
       }
-      if (this.players[0].stack <= 0 && (this.mode === 'TRAINING' || this.mode === 'SPOT_TRAINER')) {
+      if (
+        this.players[0].stack <= 0 &&
+        (this.mode === 'TRAINING' ||
+          this.mode === 'SPOT_TRAINER' ||
+          this.mode === 'ALL_IN_OR_FOLD' ||
+          this.mode === 'BOSS_RUSH')
+      ) {
         this.players[0].stack = defaultStack;
         this.players[0].status = 'ACTIVE';
+        if (this.mode === 'BOSS_RUSH' && this.players[1]) {
+          this.players[1].stack = defaultStack;
+          this.players[1].status = 'ACTIVE';
+        }
       }
       if (this.players[0].stack <= 0 && this.mode === 'CASH') {
         throw new Error('Seu stack está zerado. Faça um rebuy para continuar jogando.');
@@ -379,6 +436,8 @@ export class PokerTable {
     this._humanHandHudDelta = createEmptyHudCounters();
     this.lastCoachFeedback = null;
     this.coachAnalysis = null;
+    this.botChat = null;
+    this.bossJustDefeated = null;
     this.pendingAiTurn = false;
     this.pendingStreetAdvance = false;
 
@@ -722,9 +781,32 @@ export class PokerTable {
     if (!['PREFLOP', 'FLOP', 'TURN', 'RIVER'].includes(this.phase)) return null;
 
     const callAmount = roundMoney(Math.max(0, Math.min(player.stack, this.currentBet - player.currentBet)));
+    const maxRaiseTo = roundMoney(player.currentBet + player.stack);
+
+    if (this.mode === 'ALL_IN_OR_FOLD') {
+      const isCallAllIn = callAmount > 0 && callAmount >= player.stack;
+      const canCall = isCallAllIn;
+      const canRaise = player.stack > callAmount;
+      return {
+        canFold: true,
+        canCheck: false,
+        canCall,
+        callAmount: canCall ? callAmount : 0,
+        canBet: false,
+        canRaise,
+        minRaiseTo: maxRaiseTo,
+        maxRaiseTo,
+        presets: {
+          halfPot: maxRaiseTo,
+          threeQuarterPot: maxRaiseTo,
+          pot: maxRaiseTo,
+          allIn: maxRaiseTo
+        }
+      };
+    }
+
     const canCheck = roundMoney(this.currentBet - player.currentBet) <= 0;
     const canCall = !canCheck && player.stack > 0;
-    const maxRaiseTo = roundMoney(player.currentBet + player.stack);
     const canReopen = this.canReopenForSeat.has(seat);
     const canBet = this.currentBet === 0 && player.stack > 0;
     const canRaise = this.currentBet > 0 && player.stack > callAmount && canReopen;
@@ -772,6 +854,7 @@ export class PokerTable {
     const prevCurrentBet = this.currentBet;
     const streetAtAction = this.phase;
     let actionAmount = 0;
+    this.botChat = null;
 
     if (action === 'FOLD') {
       player.status = 'FOLDED';
@@ -858,6 +941,22 @@ export class PokerTable {
       action: player.lastAction,
       amount: actionAmount
     };
+
+    if (!player.isHuman) {
+      if (player.lastAction === 'ALL_IN') {
+        this._triggerBotChat(player, 'ALL_IN');
+      } else if (
+        (player.lastAction === 'RAISE' || player.lastAction === 'BET') &&
+        actionAmount >= this.bigBlind * 4
+      ) {
+        this._triggerBotChat(player, 'BIG_RAISE');
+      } else if (
+        player.lastAction === 'FOLD' &&
+        (prevCurrentBet > this.bigBlind || (this.phase !== 'PREFLOP' && prevCurrentBet > 0))
+      ) {
+        this._triggerBotChat(player, 'FOLD_TO_RAISE');
+      }
+    }
 
     // Verificar vitória por fold (apenas 1 jogador restante)
     if (this._countNonFolded() === 1) {
@@ -994,6 +1093,10 @@ export class PokerTable {
       amount: totalPot
     };
     this._checkTournamentEliminations();
+    this._checkBossRushProgression();
+    if (!winner.isHuman && !this.bossJustDefeated) {
+      this._triggerBotChat(winner, 'WIN_POT');
+    }
   }
 
   _resolveShowdown() {
@@ -1107,6 +1210,116 @@ export class PokerTable {
       secondBoard: this.secondBoard ? [...this.secondBoard] : null
     };
     this._checkTournamentEliminations();
+    this._checkBossRushProgression();
+    const humanWon = this.winners.some((w) => this.players[w.seat]?.isHuman);
+    if (!humanWon && this.winners.length > 0 && !this.bossJustDefeated) {
+      const botWinner = this.players[this.winners[0].seat];
+      if (botWinner && !botWinner.isHuman) {
+        this._triggerBotChat(botWinner, 'WIN_POT');
+      }
+    }
+  }
+
+  _triggerBotChat(player, eventType) {
+    if (!player || player.isHuman) return;
+    const phrases = {
+      ALL_IN: [
+        'Tudo no pano! 🚀',
+        'All-in! Segura essa! 🔥',
+        'Vai encarar ou vai correr? 😈',
+        'Sem freio! Fichas no meio! 💥',
+        'É tudo ou nada agora! ⚡'
+      ],
+      BIG_RAISE: [
+        'Aumentando a pressão! 📈',
+        'Vamos deixar esse pote interessante! 💰',
+        'Tem coragem de pagar? 👀',
+        'GTO na veia! 😎',
+        'Mostra o jogo aí! 🎯'
+      ],
+      FOLD_TO_RAISE: [
+        'Essa eu passo... 🏳️',
+        'Boa aposta, dessa vez você levou! 😅',
+        'Vou guardar fichas pra próxima. 🛡️',
+        'Hmm, cheira a armadilha... 🪤',
+        'Respeitei! Pega esse pote. 🤝'
+      ],
+      WIN_POT: [
+        'Valeu pelas fichas! 🏆',
+        'Leitura perfeita! 🧠',
+        'Mais um pote pra conta! 💎',
+        'Não foi dessa vez! 😜',
+        'A mesa agradece! 👑'
+      ]
+    };
+    const moods = {
+      ALL_IN: 'hyped',
+      BIG_RAISE: 'confident',
+      FOLD_TO_RAISE: 'cautious',
+      WIN_POT: 'celebrating'
+    };
+    const pool = phrases[eventType];
+    if (!pool || pool.length === 0) return;
+    this.botChat = {
+      seat: player.seat,
+      playerName: player.name,
+      text: pool[randomInt(0, pool.length)],
+      mood: moods[eventType] || 'neutral'
+    };
+  }
+
+  _checkBossRushProgression() {
+    if (this.mode !== 'BOSS_RUSH') return;
+    const boss = this.players[1];
+    const hero = this.players[0];
+    if (!boss || boss.stack > 0) return;
+
+    const defeatedStage = this.bossStage;
+    const defeatedBoss = BOSS_RUSH_STAGES[defeatedStage - 1];
+
+    if (this.bossStage >= BOSS_RUSH_STAGES.length) {
+      this.bossDefeatedAll = true;
+      this.bossJustDefeated = {
+        stage: defeatedStage,
+        name: defeatedBoss?.name || boss.name,
+        finalVictory: true
+      };
+      this.botChat = {
+        seat: 1,
+        playerName: boss.name,
+        text: 'Incrível... você conquistou a Torre dos Mestres! 👑',
+        mood: 'defeated'
+      };
+      return;
+    }
+
+    this.bossStage += 1;
+    const nextBoss = BOSS_RUSH_STAGES[this.bossStage - 1];
+    boss.name = nextBoss.name;
+    boss.profile = nextBoss.profile;
+    boss.stack = BOSS_RUSH_CONFIG.startingStack;
+    boss.status = 'ACTIVE';
+    boss.isAllIn = false;
+
+    if (hero) {
+      hero.stack = BOSS_RUSH_CONFIG.startingStack;
+      hero.status = 'ACTIVE';
+      hero.isAllIn = false;
+    }
+
+    this.bossJustDefeated = {
+      stage: defeatedStage,
+      name: defeatedBoss?.name || 'Boss',
+      nextStage: this.bossStage,
+      nextName: nextBoss.name,
+      finalVictory: false
+    };
+    this.botChat = {
+      seat: 1,
+      playerName: nextBoss.name,
+      text: `Estágio ${this.bossStage}/5! Eu sou ${nextBoss.name}! ⚔️`,
+      mood: 'confident'
+    };
   }
 
   _checkTournamentEliminations() {
@@ -1286,7 +1499,20 @@ export class PokerTable {
       winners: this.winners,
       pendingAiTurn: this.pendingAiTurn,
       pendingStreetAdvance: this.pendingStreetAdvance,
-      lastEvent: this.lastEvent
+      lastEvent: this.lastEvent,
+      botChat: this.botChat,
+      bossRush:
+        this.mode === 'BOSS_RUSH'
+          ? {
+              stage: this.bossStage,
+              totalStages: BOSS_RUSH_STAGES.length,
+              bossName: BOSS_RUSH_STAGES[this.bossStage - 1]?.name || 'Boss',
+              bossProfile: BOSS_RUSH_STAGES[this.bossStage - 1]?.profile || 'NIT',
+              bossTitle: BOSS_RUSH_STAGES[this.bossStage - 1]?.title || '',
+              defeatedAll: this.bossDefeatedAll,
+              justDefeated: this.bossJustDefeated
+            }
+          : null
     };
   }
 }

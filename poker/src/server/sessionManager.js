@@ -73,7 +73,9 @@ export class SessionManager {
     if (
       this._handStatsRecordedForHand !== t.handNumber &&
       t.mode !== 'TRAINING' &&
-      t.mode !== 'SPOT_TRAINER'
+      t.mode !== 'SPOT_TRAINER' &&
+      t.mode !== 'ALL_IN_OR_FOLD' &&
+      t.mode !== 'BOSS_RUSH'
     ) {
       this._handStatsRecordedForHand = t.handNumber;
       const human = t.players[0];
@@ -158,11 +160,18 @@ export class SessionManager {
     }
 
     const mode = String(params.mode || 'CASH').toUpperCase();
-    if (!['CASH', 'TOURNAMENT', 'TRAINING', 'SPOT_TRAINER'].includes(mode)) {
+    if (!['CASH', 'TOURNAMENT', 'TRAINING', 'SPOT_TRAINER', 'ALL_IN_OR_FOLD', 'BOSS_RUSH'].includes(mode)) {
       throw new GameError('INVALID_MODE', `Modo inválido: ${mode}`);
     }
 
-    const tableSize = params.tableSize === 'HEADS_UP' ? 'HEADS_UP' : '6MAX';
+    const tableSize =
+      mode === 'ALL_IN_OR_FOLD'
+        ? '4MAX'
+        : mode === 'BOSS_RUSH'
+          ? 'HEADS_UP'
+          : params.tableSize === 'HEADS_UP'
+            ? 'HEADS_UP'
+            : '6MAX';
     const opponentProfile = params.opponentProfile || 'MIXED';
     const coachEnabled = Boolean(
       params.coachEnabled || mode === 'TRAINING' || mode === 'SPOT_TRAINER'

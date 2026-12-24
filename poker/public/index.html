@@ -10,6 +10,7 @@
 </head>
 <body data-felt="emerald" data-deck="4color">
   <div id="app" class="app-shell">
+    <canvas id="confetti-canvas" class="confetti-canvas" hidden></canvas>
     <!-- Top Header -->
     <header class="top-bar">
       <div class="brand">
@@ -36,6 +37,10 @@
           <button type="button" class="btn-mini-neon" id="btn-mtt-leaderboard" title="Ver Leaderboard MTT">
             📊 Ranking
           </button>
+        </div>
+        <div class="boss-rush-banner" id="boss-rush-banner" hidden>
+          <span class="boss-crown">👑</span>
+          <span class="boss-stage-text" id="boss-stage-text">Boss 1/5: Guardião da Cidadela</span>
         </div>
       </div>
 
@@ -72,6 +77,10 @@
 
         <button class="icon-btn" id="btn-coach-toggle" title="Mostrar/Ocultar Coach GTO" hidden>
           <span>🎓 Coach</span>
+        </button>
+
+        <button class="icon-btn" id="btn-music" title="Música Synthwave / Lo-Fi (Liga/Desliga)">
+          <span id="music-icon">🎵</span>
         </button>
 
         <button class="icon-btn" id="btn-sound" title="Ativar/Desativar Som">
@@ -166,6 +175,9 @@
           </button>
           <button class="mode-tab" data-tab="spot" role="tab" aria-selected="false">
             🎯 Spot Trainer
+          </button>
+          <button class="mode-tab" data-tab="arcade" role="tab" aria-selected="false">
+            ⚡ Arcade &amp; Boss Rush
           </button>
           <button class="mode-tab" data-tab="lan" role="tab" aria-selected="false">
             🌐 Multiplayer LAN
@@ -387,6 +399,43 @@
               <p>Você abriu de CO/BTN e tomou 3-Bet. 4-Bet, Call ou Fold?</p>
               <button type="button" class="btn btn-neon-cyan btn-sm btn-start-spot" data-spot="FACING_3BET">
                 Treinar Spot
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ARCADE & BOSS RUSH PANEL -->
+        <div class="mode-panel" id="panel-arcade">
+          <div class="panel-grid">
+            <div class="config-block arcade-card-aof">
+              <div class="spot-badge">4-MAX TURBO • 10 BB</div>
+              <h3>🔥 All-In or Fold (Turbo)</h3>
+              <p class="hint-text">
+                Adrenalina pura em mesa 4-Max com stacks de <strong>10 BB</strong> ($10 em blinds $0.50/$1). Apenas duas decisões existem: <strong>FOLD</strong> ou <strong>ALL-IN</strong>!
+              </p>
+              <div class="training-features">
+                <div class="feature-item">⚡ Ação instantânea sem limps ou mini-raises</div>
+                <div class="feature-item">🔥 Recarga automática de 10 BB ao zerar</div>
+                <div class="feature-item">🎯 Treine Nash Push/Fold na prática</div>
+              </div>
+              <button type="button" class="btn btn-gold btn-lg btn-block" id="btn-start-aof">
+                🔥 Jogar All-In or Fold (Turbo)
+              </button>
+            </div>
+
+            <div class="config-block arcade-card-boss">
+              <div class="spot-badge">5 ESTÁGIOS • HEADS-UP</div>
+              <h3>👑 Boss Rush (Torre dos Mestres)</h3>
+              <p class="hint-text">
+                Enfrente 5 chefões em duelos Heads-Up de <strong>100 BB</strong>! Elimine um Boss para desbloquear o próximo andar da Torre até o <strong>Grandmaster GTO</strong>.
+              </p>
+              <div class="training-features">
+                <div class="feature-item">1️⃣ Guardião da Cidadela (NIT) → 2️⃣ Colosso Implacável</div>
+                <div class="feature-item">3️⃣ Estrategista de Elite (TAG) → 4️⃣ Fúria Neon (LAG)</div>
+                <div class="feature-item">5️⃣ Chefão Final: Grandmaster GTO 👑</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-start-boss-rush">
+                👑 Iniciar Boss Rush (Torre dos Mestres)
               </button>
             </div>
           </div>

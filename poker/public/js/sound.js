@@ -6,6 +6,9 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = localStorage.getItem('royal_gto_muted') === 'true';
+    this.musicEnabled = false;
+    this._musicTimer = null;
+    this._musicStep = 0;
   }
 
   _ensureContext() {
@@ -30,6 +33,11 @@ class SoundEngine {
   setMuted(muted) {
     this.muted = Boolean(muted);
     localStorage.setItem('royal_gto_muted', String(this.muted));
+    if (this.muted) {
+      this._stopMusicLoop();
+    } else if (this.musicEnabled) {
+      this._startMusicLoop();
+    }
   }
 
   toggleMute() {
@@ -248,6 +256,106 @@ class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.15);
+  }
+
+  isMusicEnabled() {
+    return this.musicEnabled;
+  }
+
+  toggleMusic() {
+    this.musicEnabled = !this.musicEnabled;
+    if (this.musicEnabled && !this.muted) {
+      this._startMusicLoop();
+    } else {
+      this._stopMusicLoop();
+    }
+    return this.musicEnabled;
+  }
+
+  _startMusicLoop() {
+    if (this._musicTimer) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+
+    // Chill Synthwave / Lo-Fi chord & bass progression: Am7 -> Fmaj7 -> Cmaj7 -> G6
+    const chords = [
+      { bass: 110.0, notes: [220.0, 261.63, 329.63, 392.0] },
+      { bass: 87.31, notes: [174.61, 220.0, 261.63, 329.63] },
+      { bass: 130.81, notes: [261.63, 329.63, 392.0, 493.88] },
+      { bass: 98.0, notes: [196.0, 246.94, 293.66, 329.63] }
+    ];
+
+    const tick = () => {
+      if (!this.musicEnabled || this.muted) return;
+      const c = this._ensureContext();
+      if (!c) return;
+
+      const step = this._musicStep % 16;
+      const bar = Math.floor(step / 4);
+      const beat = step % 4;
+      const chord = chords[bar];
+      const now = c.currentTime;
+
+      // Warm filtered synthwave bass on every beat
+      const bassOsc = c.createOscillator();
+      const bassFilter = c.createBiquadFilter();
+      const bassGain = c.createGain();
+      bassOsc.type = 'sawtooth';
+      bassOsc.frequency.setValueAtTime(beat === 2 ? chord.bass * 1.5 : chord.bass, now);
+      bassFilter.type = 'lowpass';
+      bassFilter.frequency.setValueAtTime(280, now);
+      bassGain.gain.setValueAtTime(0.035, now);
+      bassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      bassOsc.connect(bassFilter);
+      bassFilter.connect(bassGain);
+      bassGain.connect(c.destination);
+      bassOsc.start(now);
+      bassOsc.stop(now + 0.38);
+
+      // Soft lo-fi pad chord on beat 0
+      if (beat === 0) {
+        chord.notes.forEach((freq) => {
+          const padOsc = c.createOscillator();
+          const padGain = c.createGain();
+          padOsc.type = 'triangle';
+          padOsc.frequency.setValueAtTime(freq, now);
+          padGain.gain.setValueAtTime(0.001, now);
+          padGain.gain.linearRampToValueAtTime(0.016, now + 0.18);
+          padGain.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+          padOsc.connect(padGain);
+          padGain.connect(c.destination);
+          padOsc.start(now);
+          padOsc.stop(now + 1.5);
+        });
+      }
+
+      // Subtle arpeggio shimmer on off-beats
+      if (beat === 1 || beat === 3) {
+        const arpOsc = c.createOscillator();
+        const arpGain = c.createGain();
+        arpOsc.type = 'sine';
+        const arpNote = chord.notes[(step + beat) % chord.notes.length] * 2;
+        arpOsc.frequency.setValueAtTime(arpNote, now);
+        arpGain.gain.setValueAtTime(0.012, now);
+        arpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        arpOsc.connect(arpGain);
+        arpGain.connect(c.destination);
+        arpOsc.start(now);
+        arpOsc.stop(now + 0.3);
+      }
+
+      this._musicStep += 1;
+    };
+
+    tick();
+    this._musicTimer = setInterval(tick, 380);
+  }
+
+  _stopMusicLoop() {
+    if (this._musicTimer) {
+      clearInterval(this._musicTimer);
+      this._musicTimer = null;
+    }
   }
 }
 

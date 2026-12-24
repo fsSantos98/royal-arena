@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAppServer as createPokerServer } from './poker/src/server.js';
 import { createAppServer as createChessServer } from './chess/src/server.js';
 import { closeDb as closeChessDb } from './chess/src/server/db.js';
+import { handleArenaApi } from './arena/arenaRouter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORTAL_DIR = path.join(__dirname, 'portal');
@@ -29,6 +30,12 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
 
   const server = http.createServer((req, res) => {
     const rawUrl = req.url || '/';
+
+    if (rawUrl.startsWith('/api/arena/')) {
+      const host = req.headers.host || `localhost:${port}`;
+      const url = new URL(rawUrl, `http://${host}`);
+      return handleArenaApi(req, res, url);
+    }
 
     if (rawUrl === '/poker') {
       res.writeHead(302, { Location: '/poker/' });

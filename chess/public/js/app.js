@@ -5,7 +5,15 @@
 import { api, createSseStream } from './api.js';
 import { ChessBoardView } from './board.js';
 import { LobbyController } from './lobby.js';
-import { showToast, askPromotion, showGameOverModal, confirmAction, escapeHtml } from './modals.js';
+import {
+  showToast,
+  askPromotion,
+  showGameOverModal,
+  showCustomResultModal,
+  launchNeonConfetti,
+  confirmAction,
+  escapeHtml,
+} from './modals.js';
 import { sound } from './sound.js';
 
 const PIECE_UNICODE = {
@@ -42,6 +50,11 @@ class RoyalChessApp {
     // Puzzle state
     this.puzzleState = null;
 
+    // Puzzle Rush & Boss Rush state
+    this.puzzleRush = null;
+    this.puzzleRushTimer = null;
+    this.bossRush = null;
+
     // LAN room state
     this.lanSession = null;
 
@@ -61,6 +74,8 @@ class RoyalChessApp {
       onStartGame: (opts) => this.startBotGame(opts),
       onStartOpening: (openingId, color) => this.startOpeningTraining(openingId, color),
       onStartPuzzle: (theme) => this.startPuzzleChallenge(theme),
+      onStartPuzzleRush: () => this.startPuzzleRush(),
+      onStartBossRush: () => this.startBossRush(),
       onOpenReplay: (gameId) => this.openGameReplay(gameId),
       onJoinLanRoom: (roomData) => this.enterLanRoom(roomData),
       onProfileUpdated: (profile) => this.updateTopbarProfile(profile),
@@ -124,15 +139,34 @@ class RoyalChessApp {
     }
 
     const muteBtn = document.getElementById('btn-sound-mute');
+    const musicBtn = document.getElementById('btn-music-toggle');
+
     const syncMuteUi = () => {
       if (!muteBtn) return;
       muteBtn.textContent = sound.muted ? '🔇 Mudo' : '🔊 Som';
       muteBtn.classList.toggle('active', !sound.muted);
     };
+    const syncMusicUi = () => {
+      if (!musicBtn) return;
+      musicBtn.textContent = sound.musicEnabled ? '🎵 Tocando' : '🎵 Lo-Fi';
+      musicBtn.classList.toggle('active', sound.musicEnabled && !sound.muted);
+    };
+
     syncMuteUi();
+    syncMusicUi();
+
     muteBtn?.addEventListener('click', () => {
       sound.toggleMute();
       syncMuteUi();
+      syncMusicUi();
+    });
+
+    musicBtn?.addEventListener('click', () => {
+      const enabled = sound.toggleMusic();
+      syncMusicUi();
+      if (enabled && sound.muted) {
+        showToast('Desmute o som para ouvir a música Lo-Fi.', 'info');
+      }
     });
   }
 
@@ -185,6 +219,9 @@ class RoyalChessApp {
     this.sessionType = null;
     this.chessState = null;
     this.replayPly = null;
+    this.puzzleRush = null;
+    this.bossRush = null;
+    this._renderRushBanner();
     this.switchView('lobby');
 
     if (tab) {
@@ -205,6 +242,10 @@ class RoyalChessApp {
       cancelAnimationFrame(this.clockRafId);
       this.clockRafId = null;
     }
+    if (this.puzzleRushTimer) {
+      clearInterval(this.puzzleRushTimer);
+      this.puzzleRushTimer = null;
+    }
   }
 
   // =========================================================================
@@ -214,12 +255,21 @@ class RoyalChessApp {
     try {
       this._cleanupStreams();
       this.gameOverModalShownForId = null;
+      if (!opts?._keepBossRush) {
+        this.bossRush = null;
+      }
+      this.puzzleRush = null;
+
       let state;
       if (opts.existingGameId && opts.existingState) {
         state = opts.existingState;
       } else {
         const res = await api.startGame(opts);
         state = res.state;
+      }
+
+      if (opts?.variant === 'CHESS960') {
+        api.sendArenaEvent('CHESS_960', 1);
       }
 
       this.sessionType = 'GAME';
@@ -247,11 +297,19 @@ class RoyalChessApp {
       },
       coach: (coachData) => {
         if (this.chessState && coachData) {
-          this.chessState.coach = { ...this.chessState.coach, ...coachData };
+          const nextCoach = coachData.coach || coachData;
+          this.chessState.coach = { ...this.chessState.coach, ...nextCoach };
+          if (coachData.botReaction !== undefined) {
+            this.chessState.botReaction = coachData.botReaction;
+            this.renderPlayerBars();
+          }
+          if (nextCoach?.lastMoveFeedback?.classification === 'BRILLIANT') {
+            api.sendArenaEvent('CHESS_BRILLIANT', 1);
+          }
           this.renderEvalBar();
           this.renderCoachPanel();
-          if (coachData.lastMoveFeedback?.arrows) {
-            this.board.setArrows(coachData.lastMoveFeedback.arrows);
+          if (nextCoach.lastMoveFeedback?.arrows) {
+            this.board.setArrows(nextCoach.lastMoveFeedback.arrows);
           }
         }
       },
@@ -375,7 +433,178 @@ class RoyalChessApp {
   }
 
   // =========================================================================
-  // 4. MULTIPLAYER LAN
+  // 3B. PUZZLE RUSH (3 MIN / 3 VIDAS)
+  // =========================================================================
+  async startPuzzleRush() {
+    this._cleanupStreams();
+    this.bossRush = null;
+    this.sessionType = 'PUZZLE_RUSH';
+    this.replayPly = null;
+    this.puzzleRush = {
+      active: true,
+      score: 0,
+      lives: 3,
+      maxLives: 3,
+      remainingMs: 180_000,
+      lastTick: Date.now(),
+      bestScore: Number(localStorage.getItem('rca_puzzle_rush_best') || 0),
+    };
+
+    await this._loadNextRushPuzzle();
+
+    this.puzzleRushTimer = setInterval(() => {
+      if (!this.puzzleRush?.active) return;
+      const now = Date.now();
+      const delta = now - this.puzzleRush.lastTick;
+      this.puzzleRush.lastTick = now;
+      this.puzzleRush.remainingMs = Math.max(0, this.puzzleRush.remainingMs - delta);
+      this._renderRushBanner();
+
+      if (this.puzzleRush.remainingMs <= 0) {
+        this._endPuzzleRush('Tempo esgotado!');
+      }
+    }, 200);
+  }
+
+  async _loadNextRushPuzzle() {
+    if (!this.puzzleRush?.active) return;
+    try {
+      const { puzzle } = await api.getNextPuzzle('ALL');
+      if (!this.puzzleRush?.active) return;
+      this.puzzleState = {
+        puzzle,
+        moveIndex: 0,
+        startedAt: performance.now(),
+        solved: false,
+        failed: false,
+        feedback: `⚡ Puzzle Rush: ${puzzle.title || 'Encontre o lance vencedor!'} (${puzzle.rating})`,
+      };
+      const syntheticState = this._buildPuzzleChessState(puzzle.fen, puzzle.sideToMove, puzzle.legalMoves);
+      this.switchView('arena');
+      this.board.setFlipped(puzzle.sideToMove === 'b');
+      this.applyChessState(syntheticState, { playSound: false });
+      this._renderRushBanner();
+    } catch (err) {
+      showToast(`Erro ao carregar puzzle: ${err.message}`, 'error');
+    }
+  }
+
+  _endPuzzleRush(reason) {
+    if (!this.puzzleRush) return;
+    this.puzzleRush.active = false;
+    if (this.puzzleRushTimer) {
+      clearInterval(this.puzzleRushTimer);
+      this.puzzleRushTimer = null;
+    }
+    this.board.setInteractive(false);
+    this._renderRushBanner();
+
+    const score = this.puzzleRush.score;
+    const prevBest = this.puzzleRush.bestScore;
+    const isRecord = score > prevBest && score > 0;
+    if (isRecord) {
+      localStorage.setItem('rca_puzzle_rush_best', String(score));
+      this.puzzleRush.bestScore = score;
+      launchNeonConfetti(80);
+    }
+
+    sound.playGameOver(score > 0);
+    api.sendArenaEvent('PUZZLE_RUSH_SCORE', score);
+
+    showCustomResultModal({
+      icon: isRecord ? '🏆' : '⚡',
+      title: isRecord ? 'Novo Recorde no Puzzle Rush!' : 'Puzzle Rush Finalizado',
+      subtitle: reason,
+      accent: isRecord ? 'var(--royal-gold)' : 'var(--neon-cyan)',
+      stats: [
+        { label: 'Pontuação Final', value: `${score} pts`, color: 'var(--neon-cyan)' },
+        { label: 'Recorde Pessoal', value: `${Math.max(score, prevBest)} pts`, color: 'var(--royal-gold)' },
+        { label: 'Vidas Restantes', value: `${'❤️'.repeat(Math.max(0, this.puzzleRush.lives)) || '0'}`, color: 'var(--danger)' },
+      ],
+      primaryLabel: '⚡ Jogar Novamente',
+      onPrimary: () => this.startPuzzleRush(),
+      secondaryLabel: '🏠 Voltar ao Lobby',
+      onSecondary: () => this.returnToLobby('puzzles'),
+    });
+  }
+
+  // =========================================================================
+  // 3C. BOSS RUSH (TORRE DOS MESTRES — 5 ELOS)
+  // =========================================================================
+  async startBossRush() {
+    this.puzzleRush = null;
+    this.bossRush = {
+      active: true,
+      stage: 0,
+      lives: 3,
+      maxLives: 3,
+      stages: [
+        { botId: 'BEGINNER_800', label: 'Novato da Taverna', elo: 800 },
+        { botId: 'CLUB_1200', label: 'Jogador de Clube', elo: 1200 },
+        { botId: 'ADVANCED_1600', label: 'Mestre Local', elo: 1600 },
+        { botId: 'MASTER_2000', label: 'Mestre FIDE', elo: 2000 },
+        { botId: 'GRANDMASTER_2400', label: 'Grande Mestre', elo: 2400 },
+      ],
+    };
+    await this._startBossStage();
+  }
+
+  async _startBossStage() {
+    if (!this.bossRush?.active) return;
+    const current = this.bossRush.stages[this.bossRush.stage];
+    await this.startBotGame({
+      mode: 'QUICK_MATCH',
+      botId: current.botId,
+      color: 'w',
+      timeControl: 'BLITZ_3_2',
+      coachEnabled: false,
+      _keepBossRush: true,
+    });
+    this._renderRushBanner();
+  }
+
+  _renderRushBanner() {
+    const banner = document.getElementById('mode-rush-banner');
+    if (!banner) return;
+
+    if (this.sessionType === 'PUZZLE_RUSH' && this.puzzleRush) {
+      const hearts = '❤️'.repeat(Math.max(0, this.puzzleRush.lives)) + '🖤'.repeat(Math.max(0, this.puzzleRush.maxLives - this.puzzleRush.lives));
+      const timerStr = this._formatClock(this.puzzleRush.remainingMs);
+      const lowTime = this.puzzleRush.remainingMs < 20_000;
+      banner.classList.remove('hidden');
+      banner.innerHTML = `
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span style="font-weight:900;font-size:14px;color:var(--neon-cyan);">⚡ PUZZLE RUSH</span>
+          <span style="font-size:16px;letter-spacing:2px;">${hearts}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:16px;">
+          <span style="font-weight:800;font-size:15px;color:var(--royal-gold);">🏆 ${this.puzzleRush.score} pts</span>
+          <span class="clock-box ${lowTime ? 'low-time' : 'active-turn'}" style="padding:4px 12px;font-size:16px;">${timerStr}</span>
+        </div>
+      `;
+      return;
+    }
+
+    if (this.bossRush?.active) {
+      const stageNum = this.bossRush.stage + 1;
+      const total = this.bossRush.stages.length;
+      const current = this.bossRush.stages[this.bossRush.stage];
+      const pct = Math.round((stageNum / total) * 100);
+      const hearts = '❤️'.repeat(Math.max(0, this.bossRush.lives)) + '🖤'.repeat(Math.max(0, this.bossRush.maxLives - this.bossRush.lives));
+      banner.classList.remove('hidden');
+      banner.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-weight:900;font-size:13px;color:var(--royal-gold);">👑 BOSS RUSH (${stageNum}/${total})</span>
+          <span style="font-size:12px;color:var(--text-secondary);">${escapeHtml(current.label)} (${current.elo} ELO)</span>
+        </div>
+        <div class="rush-progress-track"><div class="rush-progress-fill" style="width:${pct}%"></div></div>
+        <span style="font-size:15px;letter-spacing:2px;">${hearts}</span>
+      `;
+      return;
+    }
+
+    banner.classList.add('hidden');
+  }
   // =========================================================================
   enterLanRoom(roomData) {
     this._cleanupStreams();
@@ -550,7 +779,10 @@ class RoyalChessApp {
           showToast('Linha de abertura concluída com sucesso!', 'gold');
         }
         if (res.state) this.applyChessState(res.state, { playSound: res.inTheory });
-      } else if (this.sessionType === 'PUZZLE') {
+      } else if (this.sessionType === 'PUZZLE' || this.sessionType === 'PUZZLE_RUSH') {
+        const isRush = this.sessionType === 'PUZZLE_RUSH';
+        if (isRush && !this.puzzleRush?.active) return;
+
         const elapsedMs = Math.round(performance.now() - this.puzzleState.startedAt);
         const res = await api.attemptPuzzle(this.puzzleState.puzzle.id, {
           from,
@@ -567,6 +799,14 @@ class RoyalChessApp {
           if (res.solved) {
             this.puzzleState.solved = true;
             sound.playVictory();
+            api.sendArenaEvent('PUZZLE_SOLVED', 1);
+            if (isRush) {
+              this.puzzleRush.score += 1;
+              this._renderRushBanner();
+              showToast(`⚡ +1 Ponto! Total: ${this.puzzleRush.score}`, 'gold', 1300);
+              setTimeout(() => this._loadNextRushPuzzle(), 360);
+              return;
+            }
             showToast(
               `Puzzle resolvido! ${res.ratingDelta ? `+${res.ratingDelta} Rating` : ''} ${res.coinsEarned ? `+${res.coinsEarned} 🪙` : ''}`,
               'gold'
@@ -589,6 +829,17 @@ class RoyalChessApp {
           }
         } else {
           sound.playIllegal();
+          if (isRush) {
+            this.puzzleRush.lives -= 1;
+            this._renderRushBanner();
+            if (this.puzzleRush.lives <= 0) {
+              this._endPuzzleRush('Suas 3 vidas acabaram!');
+              return;
+            }
+            showToast(`❌ Errado! Restam ${this.puzzleRush.lives} vidas.`, 'error', 1400);
+            setTimeout(() => this._loadNextRushPuzzle(), 420);
+            return;
+          }
           this.puzzleState.failed = Boolean(res.failed);
           this.puzzleState.feedback = res.explanation || 'Lance incorreto! Tente outra ideia tática.';
           showToast(this.puzzleState.feedback, 'error');
@@ -612,7 +863,7 @@ class RoyalChessApp {
   async requestHint() {
     if (!this.chessState) return;
     try {
-      if (this.sessionType === 'PUZZLE' && this.puzzleState) {
+      if ((this.sessionType === 'PUZZLE' || this.sessionType === 'PUZZLE_RUSH') && this.puzzleState) {
         const res = await api.hintPuzzle(this.puzzleState.puzzle.id, this.puzzleState.moveIndex);
         showToast(`Dica: ${res.hintText} (Casa ${res.square})`, 'info');
         return;
@@ -689,7 +940,7 @@ class RoyalChessApp {
 
     const isLive = this.replayPly === null;
     const isActive = state.status === 'ACTIVE' || state.status === 'WAITING';
-    const isPlayerTurn = state.turn === state.playerColor || this.sessionType === 'PUZZLE';
+    const isPlayerTurn = state.turn === state.playerColor || this.sessionType === 'PUZZLE' || this.sessionType === 'PUZZLE_RUSH';
 
     this.board.setInteractive(isLive && isActive && isPlayerTurn && this.sessionType !== 'REPLAY');
     this.board.setState({
@@ -702,6 +953,7 @@ class RoyalChessApp {
     });
 
     this._syncToolbarVisibility();
+    this._renderRushBanner();
     this.renderPlayerBars();
     this.renderEvalBar();
     this.renderCoachPanel();
@@ -716,9 +968,97 @@ class RoyalChessApp {
       this.gameOverModalShownForId !== `${state.gameId}_${state.status}`
     ) {
       this.gameOverModalShownForId = `${state.gameId}_${state.status}`;
-      const isWin = state.result.winner === state.playerColor;
-      sound.playGameOver(isWin || state.result.winner === 'draw');
+      const isDraw = state.result.winner === 'draw' || state.result.score === '1/2-1/2';
+      const isWin = !isDraw && state.result.winner === state.playerColor;
+      sound.playGameOver(isWin || isDraw);
       this.lobby.refreshProfile();
+
+      api.sendArenaEvent('CHESS_GAME_END', isWin ? 1 : 0);
+      if (isWin && state.status === 'CHECKMATE') {
+        launchNeonConfetti(75);
+      }
+
+      if (this.bossRush?.active && this.sessionType === 'GAME') {
+        if (isWin) {
+          if (this.bossRush.stage < this.bossRush.stages.length - 1) {
+            this.bossRush.stage += 1;
+            const nextBoss = this.bossRush.stages[this.bossRush.stage];
+            showCustomResultModal({
+              icon: '⚔️',
+              title: `Estágio ${this.bossRush.stage}/5 Concluído!`,
+              subtitle: `Próximo Mestre: ${nextBoss.label} (${nextBoss.elo} ELO)`,
+              accent: 'var(--neon-cyan)',
+              stats: [
+                { label: 'Próximo Estágio', value: `${this.bossRush.stage + 1} / 5`, color: 'var(--royal-gold)' },
+                { label: 'Vidas', value: '❤️'.repeat(this.bossRush.lives), color: 'var(--danger)' },
+              ],
+              primaryLabel: '⚔️ Enfrentar Próximo Mestre',
+              onPrimary: () => this._startBossStage(),
+              secondaryLabel: '🏠 Abandonar Boss Rush',
+              onSecondary: () => this.returnToLobby('duel'),
+            });
+          } else {
+            this.bossRush.active = false;
+            launchNeonConfetti(110);
+            sound.playVictory();
+            api.sendArenaEvent('BOSS_RUSH_CHESS', 1);
+            showCustomResultModal({
+              icon: '👑',
+              title: 'CAMPEÃO DA TORRE DOS MESTRES!',
+              subtitle: 'Você derrotou todos os 5 Mestres da Royal Chess Arena!',
+              accent: 'var(--royal-gold)',
+              stats: [
+                { label: 'Mestres Derrotados', value: '5 / 5', color: 'var(--emerald)' },
+                { label: 'Vidas Restantes', value: '❤️'.repeat(this.bossRush.lives), color: 'var(--danger)' },
+              ],
+              primaryLabel: '👑 Jogar Boss Rush Novamente',
+              onPrimary: () => this.startBossRush(),
+              secondaryLabel: '🏠 Voltar ao Lobby',
+              onSecondary: () => this.returnToLobby('duel'),
+            });
+          }
+        } else if (isDraw) {
+          showCustomResultModal({
+            icon: '🤝',
+            title: 'Empate no Boss Rush',
+            subtitle: 'Você manteve sua vida! Tente novamente contra este Mestre.',
+            accent: 'var(--royal-gold)',
+            primaryLabel: '🔄 Repetir Estágio',
+            onPrimary: () => this._startBossStage(),
+            secondaryLabel: '🏠 Voltar ao Lobby',
+            onSecondary: () => this.returnToLobby('duel'),
+          });
+        } else {
+          this.bossRush.lives -= 1;
+          this._renderRushBanner();
+          if (this.bossRush.lives <= 0) {
+            const reached = this.bossRush.stage + 1;
+            this.bossRush.active = false;
+            showCustomResultModal({
+              icon: '💀',
+              title: 'Boss Rush Encerrado',
+              subtitle: `Suas 3 vidas acabaram no estágio ${reached}/5.`,
+              accent: 'var(--danger)',
+              primaryLabel: '👑 Tentar do Início',
+              onPrimary: () => this.startBossRush(),
+              secondaryLabel: '🏠 Voltar ao Lobby',
+              onSecondary: () => this.returnToLobby('duel'),
+            });
+          } else {
+            showCustomResultModal({
+              icon: '💔',
+              title: 'Você perdeu uma vida!',
+              subtitle: `Restam ${this.bossRush.lives} vidas. Enfrente o Mestre novamente!`,
+              accent: 'var(--danger)',
+              primaryLabel: '⚔️ Tentar Estágio Novamente',
+              onPrimary: () => this._startBossStage(),
+              secondaryLabel: '🏠 Voltar ao Lobby',
+              onSecondary: () => this.returnToLobby('duel'),
+            });
+          }
+        }
+        return;
+      }
 
       showGameOverModal(state, {
         onRematch:
@@ -726,6 +1066,7 @@ class RoyalChessApp {
             ? () =>
                 this.startBotGame({
                   mode: state.mode,
+                  variant: state.variant || 'STANDARD',
                   botId: this.lobby.selectedBot,
                   color: this.lobby.selectedColor,
                   timeControl: state.clock?.timeControl || this.lobby.selectedTime,
@@ -749,8 +1090,9 @@ class RoyalChessApp {
     const isLan = this.sessionType === 'LAN';
     const isOpening = this.sessionType === 'OPENING';
     const isPuzzle = this.sessionType === 'PUZZLE';
+    const isPuzzleRush = this.sessionType === 'PUZZLE_RUSH';
 
-    show('btn-hint', isGame || isPuzzle);
+    show('btn-hint', isGame || isPuzzle || isPuzzleRush);
     show('btn-toggle-coach-arena', isGame);
     show('btn-resign', isGame || isLan);
     show('btn-draw-offer', isGame);
@@ -795,6 +1137,10 @@ class RoyalChessApp {
     const clockMs = color === 'w' ? state.clock?.wMs : state.clock?.bMs;
     const clockEnabled = Boolean(state.clock?.enabled);
     const isLow = clockEnabled && clockMs < 10000;
+    const botBubble =
+      p.isBot && state.botReaction?.text
+        ? `<div class="bot-speech-bubble mood-${escapeHtml(state.botReaction.mood || 'neutral')}" title="${escapeHtml(state.botReaction.text)}">💬 ${escapeHtml(state.botReaction.text)}</div>`
+        : '';
 
     el.innerHTML = `
       <div class="player-info">
@@ -803,6 +1149,7 @@ class RoyalChessApp {
           <div class="player-name-line">
             <span>${escapeHtml(p.name)}</span>
             <span class="elo-badge">${p.elo}</span>
+            ${state.variant === 'CHESS960' && color === 'w' ? `<span class="elo-badge" style="color:var(--royal-gold);border-color:var(--royal-gold);">🎲 960</span>` : ''}
           </div>
           <div class="captured-row">
             ${capturedList.map((pc) => `<span>${PIECE_UNICODE[pc.toLowerCase()] || pc}</span>`).join('')}
@@ -810,6 +1157,7 @@ class RoyalChessApp {
           </div>
         </div>
       </div>
+      ${botBubble}
       <div class="clock-box ${isTurn ? 'active-turn' : ''} ${isLow ? 'low-time' : ''}" data-clock-color="${color}">
         ${clockEnabled ? this._formatClock(clockMs) : '∞'}
       </div>
@@ -910,11 +1258,12 @@ class RoyalChessApp {
       return;
     }
 
-    if (this.sessionType === 'PUZZLE' && this.puzzleState) {
+    if ((this.sessionType === 'PUZZLE' || this.sessionType === 'PUZZLE_RUSH') && this.puzzleState) {
       const p = this.puzzleState.puzzle;
+      const isRush = this.sessionType === 'PUZZLE_RUSH';
       card.innerHTML = `
         <div class="coach-header">
-          <span style="font-weight:800;font-size:14px;color:var(--neon-purple);">🧩 Puzzle Tático</span>
+          <span style="font-weight:800;font-size:14px;color:var(--neon-purple);">${isRush ? '⚡ Puzzle Rush' : '🧩 Puzzle Tático'}</span>
           <span class="elo-badge">${escapeHtml(p.theme)} · ${p.rating}</span>
         </div>
         <div class="coach-explanation">${escapeHtml(this.puzzleState.feedback)}</div>

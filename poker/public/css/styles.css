@@ -2528,3 +2528,99 @@ body {
     height: 54px;
   }
 }
+
+
+/* ============================================================
+   PACOTE v3: 4-MAX, BOSS RUSH, BOT SPEECH BUBBLES & CONFETTI
+   ============================================================ */
+
+.poker-table[data-size='4MAX'] .seat-pos-0 { left: 50%; bottom: -10px; transform: translateX(-50%); }
+.poker-table[data-size='4MAX'] .seat-pos-1 { left: 1.5%; top: 50%; transform: translateY(-50%); }
+.poker-table[data-size='4MAX'] .seat-pos-2 { left: 50%; top: -12px; transform: translateX(-50%); }
+.poker-table[data-size='4MAX'] .seat-pos-3 { right: 1.5%; top: 50%; transform: translateY(-50%); }
+
+.boss-rush-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(247, 37, 133, 0.22), rgba(114, 9, 183, 0.28));
+  border: 1px solid rgba(247, 37, 133, 0.55);
+  color: #ffd166;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 0 14px rgba(247, 37, 133, 0.25);
+}
+
+.boss-crown {
+  font-size: 1rem;
+}
+
+.bot-speech-bubble {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(0, 245, 212, 0.55);
+  border-radius: 12px;
+  padding: 6px 12px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 30;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 12px rgba(0, 245, 212, 0.22);
+  animation: speechPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.bot-speech-bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 6px;
+  border-style: solid;
+  border-color: rgba(0, 245, 212, 0.65) transparent transparent transparent;
+}
+
+.bot-speech-bubble.mood-hyped {
+  border-color: rgba(247, 37, 133, 0.8);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 14px rgba(247, 37, 133, 0.35);
+}
+
+.bot-speech-bubble.mood-celebrating {
+  border-color: rgba(255, 209, 102, 0.85);
+  color: #ffd166;
+}
+
+.bot-speech-bubble.mood-cautious {
+  border-color: rgba(148, 163, 184, 0.6);
+  color: #cbd5e1;
+}
+
+.confetti-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.arcade-card-aof {
+  border: 1px solid rgba(255, 209, 102, 0.35);
+  background: linear-gradient(160deg, rgba(255, 209, 102, 0.06), rgba(15, 23, 42, 0.65));
+}
+
+.arcade-card-boss {
+  border: 1px solid rgba(247, 37, 133, 0.4);
+  background: linear-gradient(160deg, rgba(247, 37, 133, 0.08), rgba(15, 23, 42, 0.65));
+}

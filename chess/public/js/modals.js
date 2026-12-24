@@ -183,3 +183,93 @@ export function escapeHtml(str) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
+
+export function showCustomResultModal({
+  icon = '🏆',
+  title = 'Resultado',
+  subtitle = '',
+  accent = 'var(--neon-cyan)',
+  stats = [],
+  primaryLabel = '🔄 Jogar Novamente',
+  onPrimary = null,
+  secondaryLabel = '🏠 Voltar ao Lobby',
+  onSecondary = null,
+} = {}) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  root.innerHTML = '';
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal-card anim-modal-in" style="text-align:center;">
+      <div style="font-size:48px;margin-bottom:6px;">${icon}</div>
+      <h2 style="font-size:24px;font-weight:900;color:${accent};letter-spacing:0.03em;">
+        ${escapeHtml(title)}
+      </h2>
+      ${subtitle ? `<p style="color:var(--text-secondary);font-size:13px;margin-top:6px;">${escapeHtml(subtitle)}</p>` : ''}
+      ${
+        stats.length > 0
+          ? `<div class="stats-mini-grid" style="margin:18px 0;text-align:left;">
+              ${stats
+                .map(
+                  (s) => `
+                <div class="stat-box">
+                  <div class="label">${escapeHtml(s.label)}</div>
+                  <div class="value" style="color:${s.color || '#fff'};">${escapeHtml(s.value)}</div>
+                </div>`
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px;">
+        ${onPrimary ? `<button id="custom-modal-primary" class="btn btn-primary" type="button">${escapeHtml(primaryLabel)}</button>` : ''}
+        <button id="custom-modal-secondary" class="btn btn-gold" type="button">${escapeHtml(secondaryLabel)}</button>
+      </div>
+    </div>
+  `;
+
+  backdrop.querySelector('#custom-modal-primary')?.addEventListener('click', () => {
+    backdrop.remove();
+    onPrimary?.();
+  });
+  backdrop.querySelector('#custom-modal-secondary')?.addEventListener('click', () => {
+    backdrop.remove();
+    onSecondary?.();
+  });
+  root.appendChild(backdrop);
+}
+
+export function launchNeonConfetti(count = 75) {
+  if (typeof document === 'undefined') return;
+  const colors = ['#00f0ff', '#a855f7', '#f5b942', '#10b981', '#ff2e93'];
+  const container = document.createElement('div');
+  container.className = 'neon-confetti-layer';
+  document.body.appendChild(container);
+
+  for (let i = 0; i < count; i++) {
+    const piece = document.createElement('span');
+    piece.className = 'neon-confetti-piece';
+    const color = colors[i % colors.length];
+    const left = Math.random() * 100;
+    const delay = Math.random() * 0.45;
+    const duration = 1.8 + Math.random() * 1.4;
+    const size = 6 + Math.random() * 7;
+    const drift = (Math.random() - 0.5) * 180;
+
+    piece.style.left = `${left}vw`;
+    piece.style.width = `${size}px`;
+    piece.style.height = `${size * 1.6}px`;
+    piece.style.background = color;
+    piece.style.boxShadow = `0 0 10px ${color}`;
+    piece.style.animationDelay = `${delay}s`;
+    piece.style.animationDuration = `${duration}s`;
+    piece.style.setProperty('--drift-x', `${drift}px`);
+    container.appendChild(piece);
+  }
+
+  setTimeout(() => {
+    container.remove();
+  }, 3600);
+}

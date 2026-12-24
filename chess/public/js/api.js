@@ -105,6 +105,14 @@ export const api = {
     request('POST', `/api/rooms/${encodeURIComponent(code)}/rematch`, { token }),
   leaveRoom: (code, token) =>
     request('POST', `/api/rooms/${encodeURIComponent(code)}/leave`, { token }),
+
+  // 7.8 Royal Arena Cross-Game Events
+  sendArenaEvent: (type, value = 1) =>
+    fetch('/api/arena/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, value }),
+    }).catch(() => null),
 };
 
 /**

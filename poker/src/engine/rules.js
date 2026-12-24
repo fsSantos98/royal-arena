@@ -69,6 +69,30 @@ export const TRAINING_CONFIG = Object.freeze({
   startingStack: 200 // 100 BB
 });
 
+export const ALL_IN_OR_FOLD_CONFIG = Object.freeze({
+  tableSize: '4MAX',
+  seatCount: 4,
+  sb: 0.5,
+  bb: 1.0,
+  ante: 0,
+  startingStack: 10 // 10 BB ($10 em blinds $0.50/$1)
+});
+
+export const BOSS_RUSH_STAGES = Object.freeze([
+  Object.freeze({ stage: 1, profile: 'NIT', name: 'Guardião da Cidadela', title: 'Estágio 1/5' }),
+  Object.freeze({ stage: 2, profile: 'CALLING_STATION', name: 'Colosso Implacável', title: 'Estágio 2/5' }),
+  Object.freeze({ stage: 3, profile: 'TAG', name: 'Estrategista de Elite', title: 'Estágio 3/5' }),
+  Object.freeze({ stage: 4, profile: 'LAG', name: 'Fúria Neon', title: 'Estágio 4/5' }),
+  Object.freeze({ stage: 5, profile: 'GRANDMASTER_GTO', name: 'Grandmaster GTO', title: 'Estágio 5/5' })
+]);
+
+export const BOSS_RUSH_CONFIG = Object.freeze({
+  sb: 1,
+  bb: 2,
+  ante: 0,
+  startingStack: 200 // 100 BB
+});
+
 export const SPOT_SCENARIOS = Object.freeze({
   SHORT_STACK_15BB: Object.freeze({
     id: 'SHORT_STACK_15BB',

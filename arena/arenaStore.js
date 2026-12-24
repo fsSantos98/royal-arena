@@ -1,0 +1,307 @@
+import fsSync from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SANTMENU_DB_PATH = 'c:/Projetos Node/SantMenu/data/santmenu.db';
+export const DEFAULT_ARENA_DB_PATH = process.env.ROYAL_ARENA_DB
+  || (fsSync.existsSync(path.dirname(SANTMENU_DB_PATH))
+    ? SANTMENU_DB_PATH
+    : path.resolve(__dirname, '..', 'data', 'royal_arena.db'));
+
+export const RANKS = [
+  { name: 'Bronze', minXp: 0, icon: '🥉', color: '#cd7f32' },
+  { name: 'Prata', minXp: 250, icon: '🥈', color: '#cbd5e1' },
+  { name: 'Ouro', minXp: 700, icon: '🥇', color: '#f5b942' },
+  { name: 'Platina', minXp: 1500, icon: '💠', color: '#38bdf8' },
+  { name: 'Diamante', minXp: 3000, icon: '💎', color: '#00f0ff' },
+  { name: 'Mestre', minXp: 5500, icon: '⚔️', color: '#a855f7' },
+  { name: 'Grandmaster', minXp: 9000, icon: '👑', color: '#facc15' },
+];
+
+export const ACHIEVEMENTS_CATALOG = [
+  { code: 'FIRST_BLOOD', title: 'Primeira Vitória', description: 'Vença sua primeira partida de Xadrez ou mão de Pôquer.', icon: '🏆' },
+  { code: 'PUZZLE_SNIPER', title: 'Olho de Águia', description: 'Resolva 5 puzzles táticos no Xadrez.', icon: '🎯' },
+  { code: 'BRILLIANT_MIND', title: 'Mente Brilhante', description: 'Faça um lance BRILLIANT ou jogada OPTIMAL.', icon: '✨' },
+  { code: 'POKER_SHARK', title: 'Tubarão das Fichas', description: 'Vença 10 mãos de Pôquer.', icon: '🦈' },
+  { code: 'GRANDMASTER_SLAYER', title: 'Caçador de Mestres', description: 'Vença uma partida no modo Boss Rush.', icon: '👑' },
+  { code: 'SPEED_DEMON', title: 'Relâmpago Tático', description: 'Faça 5+ pontos no Puzzle Rush.', icon: '⚡' },
+  { code: 'FISCHER_FAN', title: 'Criatividade Pura', description: 'Jogue uma partida de Chess960.', icon: '🎲' },
+  { code: 'ALL_IN_HERO', title: 'Coração de Aço', description: 'Jogue o modo All-In or Fold no Pôquer.', icon: '🔥' },
+];
+
+const DAILY_MISSION_TEMPLATES = [
+  { code: 'PLAY_POKER_5', title: 'Jogue 5 mãos de Pôquer', target: 5, rewardXp: 120, rewardCoins: 150 },
+  { code: 'SOLVE_PUZZLE_3', title: 'Resolva 3 puzzles de Xadrez', target: 3, rewardXp: 150, rewardCoins: 200 },
+  { code: 'PLAY_CHESS_1', title: 'Conclua 1 partida de Xadrez', target: 1, rewardXp: 100, rewardCoins: 120 },
+];
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS arena_meta_profile (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  nickname TEXT NOT NULL DEFAULT 'Estrategista',
+  avatar TEXT NOT NULL DEFAULT '🦊',
+  title TEXT NOT NULL DEFAULT 'Desafiante',
+  xp INTEGER NOT NULL DEFAULT 0,
+  puzzle_rush_best INTEGER NOT NULL DEFAULT 0,
+  boss_rush_poker_best INTEGER NOT NULL DEFAULT 0,
+  boss_rush_chess_best INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS arena_achievements (
+  code TEXT PRIMARY KEY,
+  unlocked_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS arena_daily_missions (
+  date_key TEXT NOT NULL,
+  code TEXT NOT NULL,
+  title TEXT NOT NULL,
+  target INTEGER NOT NULL,
+  progress INTEGER NOT NULL DEFAULT 0,
+  reward_xp INTEGER NOT NULL,
+  reward_coins INTEGER NOT NULL,
+  claimed INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (date_key, code)
+);
+`;
+
+export function computeRank(xp) {
+  let current = RANKS[0];
+  let next = RANKS[1];
+  for (let i = 0; i < RANKS.length; i++) {
+    if (xp >= RANKS[i].minXp) {
+      current = RANKS[i];
+      next = RANKS[i + 1] || null;
+    }
+  }
+  const prevMin = current.minXp;
+  const nextMin = next ? next.minXp : current.minXp;
+  const xpPct = next ? Math.min(100, Math.round(((xp - prevMin) / (nextMin - prevMin)) * 100)) : 100;
+  return { current, next, xpPct };
+}
+
+export class ArenaStore {
+  constructor(dbPath = DEFAULT_ARENA_DB_PATH) {
+    this.dbPath = dbPath;
+    if (dbPath !== ':memory:') {
+      fsSync.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    this.db = new DatabaseSync(dbPath);
+    if (dbPath !== ':memory:') {
+      this.db.exec('PRAGMA journal_mode = WAL;');
+    }
+    this.db.exec('PRAGMA foreign_keys = ON;');
+    this.db.exec(SCHEMA_SQL);
+
+    const now = new Date().toISOString();
+    this.db.prepare('INSERT OR IGNORE INTO arena_meta_profile (id, updated_at) VALUES (1, ?)').run(now);
+    this._ensureTodayMissions();
+  }
+
+  _todayKey() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  _ensureTodayMissions() {
+    const today = this._todayKey();
+    const stmt = this.db.prepare(`
+      INSERT OR IGNORE INTO arena_daily_missions (date_key, code, title, target, progress, reward_xp, reward_coins, claimed)
+      VALUES (?, ?, ?, ?, 0, ?, ?, 0)
+    `);
+    for (const m of DAILY_MISSION_TEMPLATES) {
+      stmt.run(today, m.code, m.title, m.target, m.rewardXp, m.rewardCoins);
+    }
+  }
+
+  getSummary() {
+    this._ensureTodayMissions();
+    const p = this.db.prepare('SELECT * FROM arena_meta_profile WHERE id = 1').get();
+    const rankInfo = computeRank(p.xp);
+    const today = this._todayKey();
+    const missions = this.db.prepare('SELECT * FROM arena_daily_missions WHERE date_key = ?').all(today);
+    const unlockedRows = this.db.prepare('SELECT code, unlocked_at FROM arena_achievements').all();
+    const unlockedMap = new Map(unlockedRows.map((r) => [r.code, r.unlocked_at]));
+
+    const achievements = ACHIEVEMENTS_CATALOG.map((a) => ({
+      ...a,
+      unlocked: unlockedMap.has(a.code),
+      unlockedAt: unlockedMap.get(a.code) || null,
+    }));
+
+    return {
+      profile: {
+        nickname: p.nickname,
+        avatar: p.avatar,
+        title: p.title,
+        xp: p.xp,
+        rank: rankInfo.current,
+        nextRank: rankInfo.next,
+        xpPct: rankInfo.xpPct,
+        puzzleRushBest: p.puzzle_rush_best,
+        bossRushPokerBest: p.boss_rush_poker_best,
+        bossRushChessBest: p.boss_rush_chess_best,
+      },
+      missions: missions.map((m) => ({
+        code: m.code,
+        title: m.title,
+        target: m.target,
+        progress: m.progress,
+        rewardXp: m.reward_xp,
+        rewardCoins: m.reward_coins,
+        completed: m.progress >= m.target,
+        claimed: Boolean(m.claimed),
+      })),
+      achievements,
+    };
+  }
+
+  updateProfile({ nickname, avatar, title }) {
+    const cleanName = typeof nickname === 'string' && nickname.trim() ? nickname.trim().slice(0, 24) : null;
+    const cleanAvatar = typeof avatar === 'string' && avatar.trim() ? avatar.trim().slice(0, 8) : null;
+    const cleanTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 28) : null;
+
+    const current = this.db.prepare('SELECT * FROM arena_meta_profile WHERE id = 1').get();
+    this.db.prepare(`
+      UPDATE arena_meta_profile
+      SET nickname = ?, avatar = ?, title = ?, updated_at = ?
+      WHERE id = 1
+    `).run(
+      cleanName || current.nickname,
+      cleanAvatar || current.avatar,
+      cleanTitle || current.title,
+      new Date().toISOString()
+    );
+    return this.getSummary();
+  }
+
+  unlockAchievement(code) {
+    const exists = ACHIEVEMENTS_CATALOG.some((a) => a.code === code);
+    if (!exists) return null;
+    const info = this.db.prepare('INSERT OR IGNORE INTO arena_achievements (code, unlocked_at) VALUES (?, ?)').run(
+      code,
+      new Date().toISOString()
+    );
+    if (info.changes > 0) {
+      this.addXp(100);
+      return ACHIEVEMENTS_CATALOG.find((a) => a.code === code);
+    }
+    return null;
+  }
+
+  addXp(amount) {
+    const delta = Math.max(0, Math.floor(Number(amount) || 0));
+    if (delta <= 0) return;
+    this.db.prepare('UPDATE arena_meta_profile SET xp = xp + ?, updated_at = ? WHERE id = 1').run(
+      delta,
+      new Date().toISOString()
+    );
+  }
+
+  _incrementMission(code, amount = 1) {
+    this._ensureTodayMissions();
+    const today = this._todayKey();
+    this.db.prepare(`
+      UPDATE arena_daily_missions
+      SET progress = MIN(target, progress + ?)
+      WHERE date_key = ? AND code = ?
+    `).run(amount, today, code);
+  }
+
+  recordEvent({ type, value = 1 }) {
+    const newlyUnlocked = [];
+    const checkUnlock = (code) => {
+      const a = this.unlockAchievement(code);
+      if (a) newlyUnlocked.push(a);
+    };
+
+    switch (type) {
+      case 'POKER_HAND':
+        this._incrementMission('PLAY_POKER_5', 1);
+        this.addXp(15);
+        break;
+      case 'POKER_WIN':
+        this._incrementMission('PLAY_POKER_5', 1);
+        this.addXp(35);
+        checkUnlock('FIRST_BLOOD');
+        if (value >= 10) checkUnlock('POKER_SHARK');
+        break;
+      case 'POKER_AOF':
+        this.addXp(25);
+        checkUnlock('ALL_IN_HERO');
+        break;
+      case 'POKER_OPTIMAL':
+        this.addXp(20);
+        checkUnlock('BRILLIANT_MIND');
+        break;
+      case 'CHESS_GAME_END':
+        this._incrementMission('PLAY_CHESS_1', 1);
+        this.addXp(40);
+        if (value === 'WIN') checkUnlock('FIRST_BLOOD');
+        break;
+      case 'CHESS_BRILLIANT':
+        this.addXp(30);
+        checkUnlock('BRILLIANT_MIND');
+        break;
+      case 'CHESS_960':
+        this.addXp(25);
+        checkUnlock('FISCHER_FAN');
+        break;
+      case 'PUZZLE_SOLVED':
+        this._incrementMission('SOLVE_PUZZLE_3', 1);
+        this.addXp(30);
+        if (value >= 5) checkUnlock('PUZZLE_SNIPER');
+        break;
+      case 'PUZZLE_RUSH_SCORE': {
+        const score = Math.max(0, Math.floor(Number(value) || 0));
+        this.db.prepare('UPDATE arena_meta_profile SET puzzle_rush_best = MAX(puzzle_rush_best, ?), updated_at = ? WHERE id = 1')
+          .run(score, new Date().toISOString());
+        this.addXp(score * 15);
+        if (score >= 5) checkUnlock('SPEED_DEMON');
+        break;
+      }
+      case 'BOSS_RUSH_CHESS': {
+        const stage = Math.max(0, Math.floor(Number(value) || 0));
+        this.db.prepare('UPDATE arena_meta_profile SET boss_rush_chess_best = MAX(boss_rush_chess_best, ?), updated_at = ? WHERE id = 1')
+          .run(stage, new Date().toISOString());
+        this.addXp(stage * 40);
+        if (stage >= 1) checkUnlock('GRANDMASTER_SLAYER');
+        break;
+      }
+      case 'BOSS_RUSH_POKER': {
+        const stage = Math.max(0, Math.floor(Number(value) || 0));
+        this.db.prepare('UPDATE arena_meta_profile SET boss_rush_poker_best = MAX(boss_rush_poker_best, ?), updated_at = ? WHERE id = 1')
+          .run(stage, new Date().toISOString());
+        this.addXp(stage * 40);
+        if (stage >= 1) checkUnlock('GRANDMASTER_SLAYER');
+        break;
+      }
+      default:
+        break;
+    }
+
+    return { newlyUnlocked, summary: this.getSummary() };
+  }
+
+  claimMission(code) {
+    this._ensureTodayMissions();
+    const today = this._todayKey();
+    const m = this.db.prepare('SELECT * FROM arena_daily_missions WHERE date_key = ? AND code = ?').get(today, code);
+    if (!m) return { ok: false, error: 'Missão não encontrada.' };
+    if (m.progress < m.target) return { ok: false, error: 'Missão ainda não concluída.' };
+    if (m.claimed) return { ok: false, error: 'Recompensa já resgatada hoje.' };
+
+    this.db.prepare('UPDATE arena_daily_missions SET claimed = 1 WHERE date_key = ? AND code = ?').run(today, code);
+    this.addXp(m.reward_xp);
+    return {
+      ok: true,
+      rewardXp: m.reward_xp,
+      rewardCoins: m.reward_coins,
+      summary: this.getSummary(),
+    };
+  }
+}
+
+export const defaultArenaStore = new ArenaStore();

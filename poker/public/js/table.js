@@ -105,7 +105,11 @@ export class TableRenderer {
           ? `Torneio ${state.tournament?.type === 'MTT_18' ? 'MTT 18' : 'SNG 6-Max'}`
           : state.mode === 'SPOT_TRAINER'
             ? `Spot: ${state.spotId || 'GTO'}`
-            : 'Treino GTO';
+            : state.mode === 'ALL_IN_OR_FOLD'
+              ? '🔥 All-In or Fold Turbo'
+              : state.mode === 'BOSS_RUSH'
+                ? `👑 Boss Rush (${state.bossRush?.stage || 1}/5)`
+                : 'Treino GTO';
 
     pill.textContent = `${modeLabel} • Mão #${state.handNumber || 1}`;
 
@@ -133,6 +137,21 @@ export class TableRenderer {
       tBanner.hidden = true;
     }
 
+    const bossBanner = document.getElementById('boss-rush-banner');
+    if (bossBanner) {
+      if (state.mode === 'BOSS_RUSH' && state.bossRush) {
+        bossBanner.hidden = false;
+        const bText = document.getElementById('boss-stage-text');
+        if (bText) {
+          bText.textContent = state.bossRush.defeatedAll
+            ? '🏆 Torre dos Mestres Conquistada!'
+            : `Boss ${state.bossRush.stage}/${state.bossRush.totalStages}: ${state.bossRush.bossName}`;
+        }
+      } else {
+        bossBanner.hidden = true;
+      }
+    }
+
     // Run It Twice toggle button (Cash Game local)
     const ritBtn = document.getElementById('btn-rit-toggle');
     if (ritBtn) {
@@ -148,7 +167,12 @@ export class TableRenderer {
 
   _renderFeltInfo(state) {
     const pokerTable = document.getElementById('poker-table');
-    pokerTable.dataset.size = state.tableSize === 'HEADS_UP' ? 'HEADS_UP' : '6MAX';
+    pokerTable.dataset.size =
+      state.tableSize === 'HEADS_UP'
+        ? 'HEADS_UP'
+        : state.tableSize === '4MAX'
+          ? '4MAX'
+          : '6MAX';
 
     const blindsEl = document.getElementById('felt-blinds');
     const sb = formatChips(state.smallBlind, state.mode);
@@ -259,7 +283,7 @@ export class TableRenderer {
       ? players.find((p) => p.id === lanPlayerId)
       : players.find((p) => p.isHuman);
     const humanSeat = humanPlayer ? humanPlayer.seat : 0;
-    const totalSeats = state.tableSize === 'HEADS_UP' ? 2 : 6;
+    const totalSeats = state.tableSize === 'HEADS_UP' ? 2 : state.tableSize === '4MAX' ? 4 : 6;
     const winningCardsSet = this._getWinningCardsSet(state);
 
     const maxRefStack = Math.max(
@@ -275,7 +299,9 @@ export class TableRenderer {
           ? isSelf
             ? 0
             : 1
-          : (player.seat - humanSeat + 6) % 6;
+          : totalSeats === 4
+            ? (player.seat - humanSeat + 4) % 4
+            : (player.seat - humanSeat + 6) % 6;
 
       const isActive = state.activeSeat === player.seat &&
         !['SHOWDOWN', 'HAND_COMPLETE', 'TOURNAMENT_OVER', 'WAITING'].includes(state.phase);
@@ -367,8 +393,17 @@ export class TableRenderer {
            </div>`
         : '';
 
+      const botChatHtml =
+        state.botChat && state.botChat.seat === player.seat && state.botChat.text
+          ? `<div class="bot-speech-bubble mood-${state.botChat.mood || 'neutral'}">${String(state.botChat.text)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')}</div>`
+          : '';
+
       return `
         <div class="${classes.join(' ')}" data-seat="${player.seat}">
+          ${botChatHtml}
           <div class="seat-cards">${cardsHtml}</div>
           <div class="seat-box">
             <div class="seat-badges">${badges.join('')}</div>
@@ -593,9 +628,16 @@ export class TableRenderer {
       }
 
       const winners = state.players.filter((p) => p.isWinner);
-      const summary = winners.length
+      let summary = winners.length
         ? `Vencedor: ${winners.map((w) => w.name).join(', ')}`
         : 'Mão finalizada.';
+      const nextBtn = document.getElementById('btn-next-hand');
+      if (state.mode === 'BOSS_RUSH' && state.bossRush?.defeatedAll) {
+        summary = '👑 Vitória Épica! Você derrotou todos os 5 Mestres da Torre!';
+        if (nextBtn) nextBtn.hidden = true;
+      } else {
+        if (nextBtn) nextBtn.hidden = false;
+      }
       document.getElementById('next-hand-summary').textContent = summary;
       return;
     }
@@ -635,7 +677,10 @@ export class TableRenderer {
       checkCallBtn.onclick = () => onAction('CHECK');
     } else if (va.canCall) {
       checkCallBtn.disabled = false;
-      checkCallLabel.textContent = `Call ${this.formatAmount(va.callAmount, state)}`;
+      checkCallLabel.textContent =
+        state.mode === 'ALL_IN_OR_FOLD'
+          ? `🔥 CALL ALL-IN ${this.formatAmount(va.callAmount, state)}`
+          : `Call ${this.formatAmount(va.callAmount, state)}`;
       checkCallBtn.onclick = () => onAction('CALL');
     } else {
       checkCallBtn.disabled = true;
@@ -643,8 +688,15 @@ export class TableRenderer {
     }
 
     const canBetOrRaise = Boolean(va.canBet || va.canRaise);
-    sizingBar.hidden = !canBetOrRaise;
+    sizingBar.hidden = !canBetOrRaise || state.mode === 'ALL_IN_OR_FOLD';
     betRaiseBtn.disabled = !canBetOrRaise;
+
+    if (canBetOrRaise && state.mode === 'ALL_IN_OR_FOLD') {
+      const maxTo = Number(va.maxRaiseTo || state.bigBlind || 10);
+      betRaiseLabel.textContent = `🔥 ALL-IN ${this.formatAmount(maxTo, state)}`;
+      betRaiseBtn.onclick = () => onAction('ALL_IN', maxTo);
+      return;
+    }
 
     if (canBetOrRaise) {
       const minTo = Number(va.minRaiseTo || state.bigBlind || 1);

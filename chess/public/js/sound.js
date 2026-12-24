@@ -7,6 +7,9 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = localStorage.getItem('rca_muted') === 'true';
+    this.musicEnabled = localStorage.getItem('rca_music') === 'true';
+    this.musicTimer = null;
+    this.musicStep = 0;
   }
 
   _ensureContext() {
@@ -28,11 +31,104 @@ class SoundEngine {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('rca_muted', String(this.muted));
     }
+    if (this.muted) {
+      this._stopMusicTimer();
+    } else if (this.musicEnabled) {
+      this.startMusic();
+    }
     return this.muted;
   }
 
   toggleMute() {
     return this.setMuted(!this.muted);
+  }
+
+  toggleMusic() {
+    this.musicEnabled = !this.musicEnabled;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('rca_music', String(this.musicEnabled));
+    }
+    if (this.musicEnabled && !this.muted) {
+      this.startMusic();
+    } else {
+      this._stopMusicTimer();
+    }
+    return this.musicEnabled;
+  }
+
+  startMusic() {
+    if (this.muted || !this.musicEnabled || this.musicTimer) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+
+    const chords = [
+      [220.0, 261.63, 329.63, 392.0, 493.88], // Am9
+      [174.61, 220.0, 261.63, 329.63, 392.0], // Fmaj9
+      [130.81, 196.0, 246.94, 293.66, 329.63], // Cmaj9
+      [196.0, 246.94, 293.66, 329.63, 440.0], // G6
+    ];
+
+    const playStep = () => {
+      if (this.muted || !this.musicEnabled) {
+        this._stopMusicTimer();
+        return;
+      }
+      const c = this._ensureContext();
+      if (!c) return;
+
+      const chordIdx = Math.floor(this.musicStep / 4) % chords.length;
+      const beatInBar = this.musicStep % 4;
+      const chord = chords[chordIdx];
+
+      // Soft Synthwave/Lo-Fi pad on beat 0
+      if (beatInBar === 0) {
+        this._playMusicNote(chord[0] / 2, 'sawtooth', 1.85, 0.032, 420);
+        this._playMusicNote(chord[1], 'triangle', 1.6, 0.02, 700);
+        this._playMusicNote(chord[2], 'triangle', 1.6, 0.018, 700);
+      }
+
+      // Gentle arpeggio pluck
+      const arpNote = chord[(this.musicStep + chordIdx) % chord.length];
+      this._playMusicNote(arpNote, 'sine', 0.42, 0.024, 1200);
+
+      this.musicStep += 1;
+    };
+
+    playStep();
+    this.musicTimer = setInterval(playStep, 520);
+  }
+
+  _stopMusicTimer() {
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  _playMusicNote(freq, type, duration, gain, cutoff = 800) {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const vol = ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoff, now);
+
+    vol.gain.setValueAtTime(0.0005, now);
+    vol.gain.linearRampToValueAtTime(gain, now + 0.04);
+    vol.gain.exponentialRampToValueAtTime(0.0005, now + duration);
+
+    osc.connect(filter);
+    filter.connect(vol);
+    vol.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
   }
 
   _playTone({ freq = 220, endFreq = null, type = 'sine', duration = 0.08, gain = 0.18, delay = 0 }) {

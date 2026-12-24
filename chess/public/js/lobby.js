@@ -51,11 +51,13 @@ export const TIME_CONTROLS = [
 ];
 
 export class LobbyController {
-  constructor({ onStartGame, onStartOpening, onStartPuzzle, onOpenReplay, onJoinLanRoom, onProfileUpdated }) {
+  constructor({ onStartGame, onStartOpening, onStartPuzzle, onStartPuzzleRush, onStartBossRush, onOpenReplay, onJoinLanRoom, onProfileUpdated }) {
     this.callbacks = {
       onStartGame,
       onStartOpening,
       onStartPuzzle,
+      onStartPuzzleRush,
+      onStartBossRush,
       onOpenReplay,
       onJoinLanRoom,
       onProfileUpdated,
@@ -69,6 +71,7 @@ export class LobbyController {
     this.selectedColor = 'w';
     this.selectedTime = 'BLITZ_3_2';
     this.coachEnabled = true;
+    this.chess960Enabled = false;
 
     // Puzzle filter
     this.selectedPuzzleTheme = 'ALL';
@@ -323,16 +326,38 @@ export class LobbyController {
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
-          <label class="toggle-switch">
-            <input id="toggle-coach-lobby" type="checkbox" ${this.coachEnabled ? 'checked' : ''} />
-            <div>
-              <div style="font-weight:700;font-size:13px;color:var(--neon-cyan);">🧠 Ativar Coach IA em Tempo Real</div>
-              <div style="font-size:11px;color:var(--text-muted);">Barra de avaliação, classificação de lances e setas táticas</div>
-            </div>
-          </label>
+          <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;">
+            <label class="toggle-switch">
+              <input id="toggle-coach-lobby" type="checkbox" ${this.coachEnabled ? 'checked' : ''} />
+              <div>
+                <div style="font-weight:700;font-size:13px;color:var(--neon-cyan);">🧠 Ativar Coach IA em Tempo Real</div>
+                <div style="font-size:11px;color:var(--text-muted);">Barra de avaliação, classificação de lances e setas táticas</div>
+              </div>
+            </label>
+
+            <label class="toggle-switch">
+              <input id="toggle-chess960-lobby" type="checkbox" ${this.chess960Enabled ? 'checked' : ''} />
+              <div>
+                <div style="font-weight:700;font-size:13px;color:var(--royal-gold);">🎲 Chess960 (Fischer Random)</div>
+                <div style="font-size:11px;color:var(--text-muted);">Posição inicial aleatória das peças</div>
+              </div>
+            </label>
+          </div>
 
           <button id="btn-launch-duel" class="btn btn-primary" type="button" style="padding:12px 28px;font-size:14px;">
             🚀 Iniciar Partida
+          </button>
+        </div>
+
+        <div class="glass-panel-neon" style="margin-top:18px;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+          <div>
+            <div style="font-weight:800;font-size:15px;color:var(--royal-gold);">👑 Boss Rush — Torre dos Mestres (5 Mestres)</div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+              Enfrente sequencialmente 800 → 1200 → 1600 → 2000 → 2400 ELO com 3 vidas (❤️❤️❤️).
+            </div>
+          </div>
+          <button id="btn-start-boss-rush" class="btn btn-gold" type="button" style="padding:10px 22px;font-size:13px;">
+            👑 Boss Rush (5 Mestres)
           </button>
         </div>
       </div>
@@ -363,14 +388,23 @@ export class LobbyController {
       this.coachEnabled = ev.target.checked;
     });
 
+    container.querySelector('#toggle-chess960-lobby')?.addEventListener('change', (ev) => {
+      this.chess960Enabled = ev.target.checked;
+    });
+
     container.querySelector('#btn-launch-duel')?.addEventListener('click', () => {
       this.callbacks.onStartGame({
         mode: this.coachEnabled ? 'COACH_MODE' : 'QUICK_MATCH',
+        variant: this.chess960Enabled ? 'CHESS960' : 'STANDARD',
         botId: this.selectedBot,
         color: this.selectedColor,
         timeControl: this.selectedTime,
         coachEnabled: this.coachEnabled,
       });
+    });
+
+    container.querySelector('#btn-start-boss-rush')?.addEventListener('click', () => {
+      this.callbacks.onStartBossRush?.();
     });
   }
 
@@ -463,9 +497,23 @@ export class LobbyController {
             </div>
           </div>
 
-          <button id="btn-start-puzzle" class="btn btn-purple" type="button" style="padding:12px 26px;">
-            ⚡ Iniciar Desafio Tático
-          </button>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+            <button id="btn-start-puzzle" class="btn btn-purple" type="button" style="padding:12px 26px;">
+              ⚡ Iniciar Desafio Tático
+            </button>
+          </div>
+
+          <div class="glass-panel-neon" style="margin-top:20px;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+            <div>
+              <div style="font-weight:800;font-size:15px;color:var(--neon-cyan);">⚡ Puzzle Rush (3 min / 3 vidas)</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+                Sobrevivência tática: resolva o máximo de puzzles em 3:00 com ❤️❤️❤️. Recorde atual: <strong style="color:var(--royal-gold);">${Number(localStorage.getItem('rca_puzzle_rush_best') || 0)} pts</strong>
+              </div>
+            </div>
+            <button id="btn-start-puzzle-rush" class="btn btn-primary" type="button" style="padding:10px 22px;font-size:13px;">
+              ⚡ Puzzle Rush (3 min / 3 vidas)
+            </button>
+          </div>
         </div>
       `;
 
@@ -478,6 +526,10 @@ export class LobbyController {
 
       container.querySelector('#btn-start-puzzle')?.addEventListener('click', () => {
         this.callbacks.onStartPuzzle(this.selectedPuzzleTheme);
+      });
+
+      container.querySelector('#btn-start-puzzle-rush')?.addEventListener('click', () => {
+        this.callbacks.onStartPuzzleRush?.();
       });
     } catch (err) {
       container.innerHTML = `<div class="glass-panel lobby-panel">Erro ao carregar puzzles: ${escapeHtml(err.message)}</div>`;

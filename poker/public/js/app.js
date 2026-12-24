@@ -11,6 +11,8 @@ class PokerApp {
     this.fastMode = false;
     this.aiTimer = null;
     this.isBusy = false;
+    this._lastArenaHandReported = 0;
+    this._confettiAnimId = null;
 
     // LAN Multiplayer state
     this.lanSession = null; // { room, playerId, eventSource }
@@ -94,6 +96,13 @@ class PokerApp {
       if (this.gameState) {
         this._renderCurrentTable();
       }
+    });
+
+    // Music toggle (Synthwave / Lo-Fi)
+    document.getElementById('btn-music')?.addEventListener('click', () => {
+      const enabled = sound.toggleMusic();
+      this._syncMusicIcon();
+      this.showToast(enabled ? '🎵 Música Synthwave / Lo-Fi ligada!' : '🎵 Música desligada.', 'info');
     });
 
     // Sound toggle
@@ -236,6 +245,14 @@ class PokerApp {
     document.getElementById('sound-icon').textContent = sound.isMuted() ? '🔇' : '🔊';
   }
 
+  _syncMusicIcon() {
+    const btn = document.getElementById('btn-music');
+    const icon = document.getElementById('music-icon');
+    const active = sound.isMusicEnabled();
+    if (btn) btn.classList.toggle('active', active);
+    if (icon) icon.textContent = active ? '🎶' : '🎵';
+  }
+
   showLobby() {
     this._clearAiTimer();
     this._closeLanStream();
@@ -350,13 +367,133 @@ class PokerApp {
 
     if (newState.phase === 'TOURNAMENT_OVER') {
       this._clearAiTimer();
+      this._checkCelebrationsAndArenaEvents(newState);
       this._showTournamentOverModal(newState);
       return;
+    }
+
+    if (newState.phase === 'SHOWDOWN' || newState.phase === 'HAND_COMPLETE') {
+      this._checkCelebrationsAndArenaEvents(newState);
     }
 
     if (!this.lanSession && (newState.pendingAiTurn || newState.pendingStreetAdvance)) {
       this._scheduleAiStep();
     }
+  }
+
+  _emitArenaEvent(event, payload = {}) {
+    try {
+      fetch('/api/arena/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event, ...payload }),
+      }).catch(() => {});
+    } catch {
+      // Ignore offline/standalone errors
+    }
+  }
+
+  _checkCelebrationsAndArenaEvents(state) {
+    if (!state || !state.handNumber || this._lastArenaHandReported === state.handNumber) return;
+    this._lastArenaHandReported = state.handNumber;
+
+    const human = (state.players || []).find((p) => p.isHuman);
+    const humanWon = Boolean(human && human.isWinner);
+    const bigPotThreshold = (state.bigBlind || 1) * 20;
+    const isBigPotWin = humanWon && Number(state.totalPot || 0) >= bigPotThreshold;
+    const isTournamentWin =
+      state.phase === 'TOURNAMENT_OVER' && state.tournament?.humanFinishPosition === 1;
+    const bossDefeated = state.bossRush?.justDefeated;
+
+    if (isBigPotWin || isTournamentWin || bossDefeated) {
+      this._launchNeonConfetti();
+    }
+
+    if (bossDefeated) {
+      const msg = bossDefeated.finalVictory
+        ? '👑 LENDÁRIO! Você derrotou todos os 5 Mestres da Torre!'
+        : `⚔️ Boss ${bossDefeated.name} derrotado! Avançando para Estágio ${bossDefeated.nextStage}/5: ${bossDefeated.nextName}!`;
+      this.showToast(msg, 'success');
+      this._emitArenaEvent('BOSS_RUSH_POKER', {
+        stage: bossDefeated.stage,
+        finalVictory: Boolean(bossDefeated.finalVictory),
+      });
+    }
+
+    this._emitArenaEvent('POKER_HAND', { mode: state.mode, handNumber: state.handNumber });
+    if (state.mode === 'ALL_IN_OR_FOLD') {
+      this._emitArenaEvent('POKER_AOF', { handNumber: state.handNumber, won: humanWon });
+    }
+    if (humanWon) {
+      this._emitArenaEvent('POKER_WIN', { mode: state.mode, pot: state.totalPot });
+    }
+  }
+
+  _launchNeonConfetti() {
+    const canvas = document.getElementById('confetti-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    if (this._confettiAnimId) {
+      cancelAnimationFrame(this._confettiAnimId);
+      this._confettiAnimId = null;
+    }
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    canvas.hidden = false;
+
+    const colors = ['#00f5d4', '#f72585', '#ffd166', '#7209b7', '#4cc9f0', '#06d6a0'];
+    const particles = Array.from({ length: 110 }, () => ({
+      x: Math.random() * canvas.width,
+      y: -20 - Math.random() * 140,
+      vx: (Math.random() - 0.5) * 5,
+      vy: 3 + Math.random() * 5.5,
+      size: 5 + Math.random() * 6,
+      rot: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 0.25,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      alpha: 1,
+    }));
+
+    const startTime = performance.now();
+    const duration = 2600;
+
+    const frame = (now) => {
+      const elapsed = now - startTime;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.08;
+        p.rot += p.vRot;
+        if (elapsed > duration * 0.65) {
+          p.alpha = Math.max(0, 1 - (elapsed - duration * 0.65) / (duration * 0.35));
+        }
+
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+        ctx.restore();
+      }
+
+      if (elapsed < duration) {
+        this._confettiAnimId = requestAnimationFrame(frame);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.hidden = true;
+        this._confettiAnimId = null;
+      }
+    };
+
+    this._confettiAnimId = requestAnimationFrame(frame);
   }
 
   _scheduleAiStep() {
@@ -388,6 +525,9 @@ class PokerApp {
       const res = this.lanSession
         ? await api.roomAction(this.lanSession.room.id, this.lanSession.playerId, action, amount)
         : await api.sendAction(action, amount);
+      if (res.coachFeedback?.grade === 'OPTIMAL') {
+        this._emitArenaEvent('POKER_OPTIMAL', { action });
+      }
       if (res.gameState) {
         this._updateState(res.gameState);
       }
@@ -405,6 +545,9 @@ class PokerApp {
       const res = this.lanSession
         ? await api.roomNextHand(this.lanSession.room.id, this.lanSession.playerId)
         : await api.nextHand();
+      if (res.coachFeedback?.grade === 'OPTIMAL') {
+        this._emitArenaEvent('POKER_OPTIMAL', { action });
+      }
       if (res.gameState) {
         this._updateState(res.gameState);
       }

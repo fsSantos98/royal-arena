@@ -200,6 +200,25 @@ export class LobbyController {
       });
     });
 
+    // Arcade: All-In or Fold (Turbo)
+    document.getElementById('btn-start-aof')?.addEventListener('click', () => {
+      this._startSession({
+        mode: 'ALL_IN_OR_FOLD',
+        tableSize: '4MAX',
+        opponentProfile: 'MIXED',
+        coachEnabled: false,
+      }, 'btn-start-aof');
+    });
+
+    // Arcade: Boss Rush (Torre dos Mestres)
+    document.getElementById('btn-start-boss-rush')?.addEventListener('click', () => {
+      this._startSession({
+        mode: 'BOSS_RUSH',
+        tableSize: 'HEADS_UP',
+        coachEnabled: false,
+      }, 'btn-start-boss-rush');
+    });
+
     // LAN Multiplayer Events
     document.getElementById('btn-copy-lan-url')?.addEventListener('click', async () => {
       const urlText = document.getElementById('lan-primary-url')?.textContent || '';

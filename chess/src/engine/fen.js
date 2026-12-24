@@ -94,3 +94,52 @@ export function exportFen(board) {
 
   return `${rankStrings.join('/')} ${board.turn} ${castlingStr} ${epStr} ${board.halfmoveClock} ${board.fullmoveNumber}`;
 }
+
+/**
+ * Generates a valid Chess960 (Fischer Random) starting FEN:
+ * - Bishops on opposite-colored squares
+ * - King strictly between the two Rooks
+ * - Black back-rank mirrors White back-rank
+ */
+export function generateChess960Fen() {
+  const rank = new Array(8).fill(null);
+
+  // 1. Place light-square bishop (files 1, 3, 5, 7 on rank 1)
+  const lightFiles = [1, 3, 5, 7];
+  rank[lightFiles[Math.floor(Math.random() * lightFiles.length)]] = 'B';
+
+  // 2. Place dark-square bishop (files 0, 2, 4, 6 on rank 1)
+  const darkFiles = [0, 2, 4, 6];
+  rank[darkFiles[Math.floor(Math.random() * darkFiles.length)]] = 'B';
+
+  const getEmptyIndices = () => {
+    const indices = [];
+    for (let i = 0; i < 8; i++) {
+      if (rank[i] === null) indices.push(i);
+    }
+    return indices;
+  };
+
+  // 3. Place Queen on one of the 6 remaining squares
+  let empty = getEmptyIndices();
+  rank[empty[Math.floor(Math.random() * empty.length)]] = 'Q';
+
+  // 4. Place first Knight on one of the 5 remaining squares
+  empty = getEmptyIndices();
+  rank[empty[Math.floor(Math.random() * empty.length)]] = 'N';
+
+  // 5. Place second Knight on one of the 4 remaining squares
+  empty = getEmptyIndices();
+  rank[empty[Math.floor(Math.random() * empty.length)]] = 'N';
+
+  // 6. Remaining 3 squares receive Rook, King, Rook in order (King between Rooks)
+  empty = getEmptyIndices();
+  rank[empty[0]] = 'R';
+  rank[empty[1]] = 'K';
+  rank[empty[2]] = 'R';
+
+  const whiteBackRank = rank.join('');
+  const blackBackRank = whiteBackRank.toLowerCase();
+
+  return `${blackBackRank}/pppppppp/8/8/8/8/PPPPPPPP/${whiteBackRank} w - - 0 1`;
+}

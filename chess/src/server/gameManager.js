@@ -3,7 +3,7 @@ import {
   START_FEN, TYPE_TO_CHAR, PIECE_VALUES,
   sqToAlgebraic,
 } from '../engine/constants.js';
-import { parseFen, exportFen } from '../engine/fen.js';
+import { parseFen, exportFen, generateChess960Fen } from '../engine/fen.js';
 import { generateLegalMoves, isInCheck } from '../engine/movegen.js';
 import { getGameStatus, buildLegalMovesMap, isThreefoldRepetition, isFiftyMoveDraw } from '../engine/rules.js';
 import { findLegalMove, moveToSan, moveToUci, uciToMove, exportPgn } from '../engine/pgn.js';
@@ -86,6 +86,7 @@ export function buildChessState(game) {
   return {
     gameId: game.id,
     mode: game.mode,
+    variant: game.variant || 'STANDARD',
     status: game.status,
     fen,
     turn: board.turn,
@@ -95,6 +96,7 @@ export function buildChessState(game) {
     inCheck,
     checkedKingSquare,
     players: game.players,
+    botReaction: game.botReaction || null,
     clock: {
       enabled: game.clock.enabled,
       timeControl: game.clock.timeControl,
@@ -281,6 +283,30 @@ function executeMoveOnGame(game, moveObj, legalMoves) {
 
   const nextLegal = generateLegalMoves(game.board);
   const gameStatus = getGameStatus(game.board, nextLegal);
+
+  const oppColor = game.playerColor === 'w' ? 'b' : 'w';
+  if (game.players?.[oppColor]?.isBot) {
+    const moverIsPlayer = moverColor === game.playerColor;
+    const nowInCheck = isInCheck(game.board, game.board.turn);
+    const capturedVal = moveObj.captured ? (PIECE_VALUES[moveObj.captured] || 0) : 0;
+
+    if (gameStatus.status === 'CHECKMATE') {
+      game.botReaction = gameStatus.winner === game.playerColor
+        ? { text: 'Xeque-mate! Você me pegou dessa vez! 🏆', mood: 'defeated' }
+        : { text: 'Xeque-mate! Boa partida! 👑', mood: 'victorious' };
+    } else if (nowInCheck) {
+      game.botReaction = moverIsPlayer
+        ? { text: 'Xeque! Bela pressão no meu rei! 🛡️', mood: 'alert' }
+        : { text: 'Xeque! Cuidado com o rei! ⚔️', mood: 'aggressive' };
+    } else if (capturedVal >= 3) {
+      game.botReaction = moverIsPlayer
+        ? { text: 'Ai! Essa captura doeu! 😬', mood: 'surprised' }
+        : { text: 'Obrigado pela peça! 😈', mood: 'smug' };
+    } else if (moverIsPlayer) {
+      game.botReaction = null;
+    }
+  }
+
   if (gameStatus.status !== 'ACTIVE') {
     finalizeGame(game, gameStatus);
   } else {
@@ -330,6 +356,7 @@ function scheduleBotMove(game) {
 
 export async function startGame({
   mode = 'QUICK_MATCH',
+  variant = 'STANDARD',
   botId = 'CLUB_1200',
   color = 'w',
   timeControl = 'BLITZ_3_2',
@@ -342,9 +369,11 @@ export async function startGame({
   const chosenColor = color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : (color === 'b' ? 'b' : 'w');
   const tc = TIME_CONTROLS[timeControl] || TIME_CONTROLS.BLITZ_3_2;
   const isCoach = typeof coachEnabled === 'boolean' ? coachEnabled : mode === 'COACH_MODE';
+  const normalizedVariant = String(variant || 'STANDARD').toUpperCase() === 'CHESS960' ? 'CHESS960' : 'STANDARD';
 
   const gameId = crypto.randomUUID();
-  const board = parseFen(START_FEN);
+  const initialFen = normalizedVariant === 'CHESS960' ? generateChess960Fen() : START_FEN;
+  const board = parseFen(initialFen);
 
   const players = {
     w: chosenColor === 'w'
@@ -358,6 +387,7 @@ export async function startGame({
   const game = {
     id: gameId,
     mode,
+    variant: normalizedVariant,
     botId: bot.id,
     tournamentId,
     onGameEnd,
@@ -365,6 +395,7 @@ export async function startGame({
     board,
     playerColor: chosenColor,
     players,
+    botReaction: null,
     clock: {
       enabled: tc.enabled,
       timeControl: TIME_CONTROLS[timeControl] ? timeControl : 'BLITZ_3_2',
@@ -493,7 +524,15 @@ export async function makePlayerMove(gameId, { from, to, promotion }) {
         explanation: feedback.explanation,
         arrows: feedback.arrows || [],
       };
-      broadcast(game, 'coach', { coach: buildChessState(game).coach });
+      if (feedback.classification === 'BRILLIANT') {
+        game.botReaction = { text: 'Jogada brilhante! 👀🔥', mood: 'amazed' };
+      } else if (feedback.classification === 'GREAT') {
+        game.botReaction = { text: 'Ótimo lance! Você está jogando muito! 👏', mood: 'impressed' };
+      } else if (feedback.classification === 'BLUNDER') {
+        game.botReaction = { text: 'Ops, peça pendurada! 😈', mood: 'smug' };
+      }
+      const nextState = buildChessState(game);
+      broadcast(game, 'coach', { coach: nextState.coach, botReaction: nextState.botReaction });
     }).catch(() => {});
   }
 

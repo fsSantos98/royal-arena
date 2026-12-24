@@ -1393,8 +1393,9 @@ class RoyalCheckersApp {
     const mobilePill = document.getElementById('eval-mobile-pill');
     if (mobilePill) mobilePill.textContent = label;
 
-    // Record eval history for post-game interactive curve
-    const movesLen = Array.isArray(this.gameSession?.state?.moves) ? this.gameSession.state.moves.length : 0;
+    // Record eval history using state.history (live & replay compatible)
+    const history = this._getActiveHistory();
+    const movesLen = history.length;
     if (movesLen === 0) {
       this._evalHistory = [];
     } else if (Number.isFinite(Number(evalCp))) {
@@ -1402,7 +1403,88 @@ class RoyalCheckersApp {
       const existing = this._evalHistory.find((e) => e.ply === movesLen);
       if (existing) existing.evalCp = Number(evalCp);
       else this._evalHistory.push({ ply: movesLen, evalCp: Number(evalCp) });
+      this._evalHistory.sort((a, b) => a.ply - b.ply);
     }
+    this._renderEvalChart();
+  }
+
+  _renderEvalChart() {
+    const bodyEl = document.getElementById('live-eval-chart-body');
+    const balEl = document.getElementById('live-eval-balance');
+    if (!bodyEl) return;
+
+    const history = this._getActiveHistory();
+    if (!history.length) {
+      if (balEl) balEl.textContent = '0.0';
+      bodyEl.innerHTML = '<div class="eval-chart-empty">Jogue ou abra um replay para traçar o gráfico.</div>';
+      return;
+    }
+
+    // Use recorded engine evals if available, otherwise compute clean deterministic material delta per ply
+    const evalMap = new Map((this._evalHistory || []).map((e) => [e.ply, Number(e.evalCp)]));
+    const pts = [];
+    const initBoard = this.sessionType === 'PUZZLE' ? this.puzzleSession?.initialBoard || null : null;
+    for (let ply = 1; ply <= history.length; ply++) {
+      if (evalMap.has(ply)) {
+        pts.push({ ply, evalCp: evalMap.get(ply) });
+      } else {
+        const snap = buildReplayState(history, ply, this._getActiveVariant(), initBoard);
+        const c = this._countPieces(snap.board || []);
+        const matScore = ((c.w.men - c.b.men) + (c.w.queens - c.b.queens) * 2.8) * 100;
+        pts.push({ ply, evalCp: Math.round(matScore) });
+      }
+    }
+
+    const activePly = this.replayPly === null ? history.length : this.replayPly;
+    const latest = pts.find((p) => p.ply === activePly) || pts[pts.length - 1];
+    if (balEl && latest) {
+      const val = (latest.evalCp / 100).toFixed(1);
+      balEl.textContent = latest.evalCp > 0 ? `+${val}` : val;
+      balEl.classList.toggle('pos', latest.evalCp > 10);
+      balEl.classList.toggle('neg', latest.evalCp < -10);
+    }
+
+    const w = 260;
+    const h = 68;
+    const padX = 8;
+    const padY = 8;
+    const maxPly = Math.max(1, history.length);
+    const maxAbs = Math.max(400, ...pts.map((p) => Math.abs(p.evalCp)));
+    const clampVal = (v) => Math.max(-maxAbs, Math.min(maxAbs, v));
+    const toX = (ply) => padX + (ply / maxPly) * (w - padX * 2);
+    const toY = (v) => h / 2 - (clampVal(v) / maxAbs) * (h / 2 - padY);
+
+    const series = [{ ply: 0, evalCp: 0 }, ...pts];
+    const polyPts = series.map((p) => `${toX(p.ply).toFixed(1)},${toY(p.evalCp).toFixed(1)}`).join(' ');
+    const areaPath = `M ${toX(0).toFixed(1)},${(h / 2).toFixed(1)} L ${series
+      .map((p) => `${toX(p.ply).toFixed(1)},${toY(p.evalCp).toFixed(1)}`)
+      .join(' L ')} L ${toX(series[series.length - 1].ply).toFixed(1)},${(h / 2).toFixed(1)} Z`;
+
+    const dots = pts
+      .map((p) => {
+        const isCurrent = p.ply === activePly;
+        const fill = isCurrent ? '#f4d284' : p.evalCp >= 0 ? '#22c55e' : '#f43f5e';
+        return `<circle class="eval-chart-dot" data-ply="${p.ply}" cx="${toX(p.ply).toFixed(1)}" cy="${toY(p.evalCp).toFixed(1)}" r="${isCurrent ? 4.2 : 2.6}" fill="${fill}" stroke="#0b101b" stroke-width="1"><title>Lance ${p.ply}: ${(p.evalCp / 100 >= 0 ? '+' : '')}${(p.evalCp / 100).toFixed(1)}</title></circle>`;
+      })
+      .join('');
+
+    bodyEl.innerHTML = `
+      <svg class="eval-chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Curva de saldo da partida de damas">
+        <line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" stroke="rgba(148,163,184,0.3)" stroke-dasharray="3 3" stroke-width="1" />
+        <path d="${areaPath}" fill="rgba(244,63,94,0.16)" />
+        <polyline points="${polyPts}" fill="none" stroke="#e5b85c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+        ${dots}
+      </svg>
+      <div class="eval-chart-hint">Clique para navegar · Peças com captura obrigatória brilham em dourado</div>
+    `;
+
+    bodyEl.querySelectorAll('.eval-chart-dot[data-ply]').forEach((dot) => {
+      dot.addEventListener('click', () => {
+        const ply = Number(dot.dataset.ply);
+        if (ply === history.length && this.sessionType !== 'REPLAY') this.jumpToPly(null);
+        else this.jumpToPly(ply);
+      });
+    });
   }
 
   _renderCoachHud(coach) {
@@ -1548,6 +1630,7 @@ class RoyalCheckersApp {
     if (this.replayPly === null) {
       listEl.scrollTop = listEl.scrollHeight;
     }
+    this._renderEvalChart();
   }
 }
 

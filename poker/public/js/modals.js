@@ -91,6 +91,10 @@ export class ModalsController {
       }
     });
 
+    document.getElementById('btn-replay-export')?.addEventListener('click', () => {
+      this._exportReplayHandText();
+    });
+
     // MTT Leaderboard Modal
     document.getElementById('btn-close-mtt')?.addEventListener('click', () => {
       document.getElementById('mtt-modal').hidden = true;
@@ -354,6 +358,74 @@ export class ModalsController {
     }
     const playBtn = document.getElementById('btn-replay-play');
     if (playBtn) playBtn.textContent = '▶ Play';
+  }
+
+  _formatHandAsText(hand) {
+    const lines = [];
+    const when = hand.timestamp ? new Date(hand.timestamp).toLocaleString('pt-BR') : '';
+    lines.push(`=== Royal GTO — Mão #${hand.handNumber} (${hand.mode} ${hand.smallBlind}/${hand.bigBlind}) ===`);
+    if (when) lines.push(`Data: ${when}`);
+    if (hand.heroPosition || hand.heroCards?.length) {
+      lines.push(`Herói (${hand.heroPosition || '-'}): ${(hand.heroCards || []).join(' ') || '--'}`);
+    }
+    if (hand.board?.length) {
+      lines.push(`Board: ${hand.board.join(' ')}`);
+    }
+    lines.push(`Pote Final: ${formatMoney(hand.totalPot || 0)}`);
+    if (hand.coachWorstGrade) {
+      lines.push(`Avaliação Coach GTO: ${hand.coachWorstGrade}`);
+    }
+    lines.push('');
+
+    const actions = hand.actions || [];
+    let lastStreet = null;
+    for (const act of actions) {
+      if (act.street && act.street !== lastStreet) {
+        lastStreet = act.street;
+        lines.push(`--- ${lastStreet} ---`);
+      }
+      const amt = act.amount > 0 ? ` ${formatMoney(act.amount)}` : '';
+      let line = `${act.playerName}: ${act.action}${amt} (Pote: ${formatMoney(act.potAfter || 0)})`;
+      if (act.coachFeedback?.grade) {
+        line += `  [Coach: ${act.coachFeedback.grade}${act.coachFeedback.summary ? ` — ${act.coachFeedback.summary}` : ''}]`;
+      }
+      lines.push(line);
+    }
+
+    if (hand.winners?.length) {
+      lines.push('');
+      const winNames = hand.winners.map((w) => w.name || `Assento ${w.seat}`).join(', ');
+      lines.push(`Vencedor(es): ${winNames}`);
+    }
+
+    return lines.join('\n');
+  }
+
+  async _exportReplayHandText() {
+    if (!this.replayHand) return;
+    const text = this._formatHandAsText(this.replayHand);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+      this.showToast('Histórico da mão copiado!', 'success');
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        this.showToast('Histórico da mão copiado!', 'success');
+      } catch {
+        this.showToast('Não foi possível copiar o texto.', 'error');
+      }
+    }
   }
 
   // ==========================================

@@ -235,3 +235,15 @@
   animation: boardCheckGlow 1.3s ease-in-out infinite;
 }
 
+@keyframes boardCheckmatePulse {
+  0% { transform: translate3d(0, 0, 0); box-shadow: 0 0 0 3px rgba(244, 210, 132, 0.85), 0 0 42px rgba(239, 68, 68, 0.65); }
+  20% { transform: translate3d(-4px, 2px, 0); }
+  40% { transform: translate3d(4px, -2px, 0); }
+  60% { transform: translate3d(-2px, 1px, 0); }
+  100% { transform: translate3d(0, 0, 0); box-shadow: 0 0 0 2px rgba(244, 210, 132, 0.6), 0 22px 54px rgba(0, 0, 0, 0.72); }
+}
+
+.board-frame.has-checkmate {
+  animation: boardCheckmatePulse 0.75s ease-out forwards;
+}
+

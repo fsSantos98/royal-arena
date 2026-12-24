@@ -95,6 +95,9 @@ export class ChessBoardView {
     this.checkedKingSquare = null;
     this.boardMap = {};
     this.arrows = [];
+    this.userArrows = [];
+    this.userHighlights = new Map();
+    this.rightDragStart = null;
     this.dragState = null;
 
     this._buildDom();
@@ -189,6 +192,13 @@ export class ChessBoardView {
     this._renderArrows();
   }
 
+  clearAnnotations() {
+    this.userArrows = [];
+    this.userHighlights.clear();
+    this._refreshSquares();
+    this._renderArrows();
+  }
+
   _getLegalTargetsFor(sq) {
     const moves = this.legalMoves[sq];
     if (!Array.isArray(moves)) return new Map();
@@ -217,6 +227,9 @@ export class ChessBoardView {
       }
       if (this.inCheck && this.checkedKingSquare === sq) {
         classes.push('in-check');
+      }
+      if (this.userHighlights.has(sq)) {
+        classes.push(`user-hl-${this.userHighlights.get(sq)}`);
       }
       if (legalTargets.has(sq)) {
         const hasPiece = Boolean(this.boardMap[sq]) || String(legalTargets.get(sq).flags || '').includes('en_passant');
@@ -277,7 +290,8 @@ export class ChessBoardView {
       )
       .join('');
 
-    const lines = (this.arrows || [])
+    const combined = [...(this.arrows || []), ...(this.userArrows || [])];
+    const lines = combined
       .filter((a) => a && a.from && a.to && a.from !== a.to)
       .map((a) => {
         const p1 = this._squareCenter(a.from);
@@ -320,16 +334,40 @@ export class ChessBoardView {
     if (!moveMeta) return false;
     const isPromotion = Array.isArray(moveMeta.promotion) && moveMeta.promotion.length > 0;
     this.selectedSquare = null;
+    this.userArrows = [];
+    this.userHighlights.clear();
     this._refreshSquares();
+    this._renderArrows();
     this.onMoveAttempt({ from, to, isPromotion, moveMeta });
     return true;
   }
 
+  _pickAnnotationColor(ev) {
+    if (ev.shiftKey) return 'green';
+    if (ev.altKey) return 'red';
+    return 'cyan';
+  }
+
   _bindEvents() {
+    this.gridEl.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+    });
+
     this.gridEl.addEventListener('pointerdown', (ev) => {
-      if (!this.interactive) return;
       const sq = this._squareFromClientPoint(ev.clientX, ev.clientY);
       if (!sq) return;
+
+      // Right-click starts manual study arrow or square highlight
+      if (ev.button === 2) {
+        ev.preventDefault();
+        this.rightDragStart = { sq, color: this._pickAnnotationColor(ev) };
+        return;
+      }
+
+      if (!this.interactive) return;
+
+      // Left-click clears manual study drawings if clicking empty/unowned square
+      const hasAnyAnnotation = this.userArrows.length > 0 || this.userHighlights.size > 0;
 
       // If a square was already selected and user clicks a legal destination
       if (this.selectedSquare && this.selectedSquare !== sq) {
@@ -343,6 +381,11 @@ export class ChessBoardView {
 
       if (!pieceCode || !hasLegalMoves) {
         this.selectedSquare = null;
+        if (hasAnyAnnotation) {
+          this.userArrows = [];
+          this.userHighlights.clear();
+          this._renderArrows();
+        }
         this._refreshSquares();
         return;
       }
@@ -385,6 +428,31 @@ export class ChessBoardView {
     });
 
     window.addEventListener('pointerup', (ev) => {
+      if (this.rightDragStart) {
+        const { sq: fromSq, color } = this.rightDragStart;
+        this.rightDragStart = null;
+        const targetSq = this._squareFromClientPoint(ev.clientX, ev.clientY);
+        if (targetSq === fromSq) {
+          if (this.userHighlights.get(fromSq) === color) {
+            this.userHighlights.delete(fromSq);
+          } else {
+            this.userHighlights.set(fromSq, color);
+          }
+          this._refreshSquares();
+        } else if (targetSq) {
+          const existingIdx = this.userArrows.findIndex(
+            (a) => a.from === fromSq && a.to === targetSq && a.color === color
+          );
+          if (existingIdx >= 0) {
+            this.userArrows.splice(existingIdx, 1);
+          } else {
+            this.userArrows.push({ from: fromSq, to: targetSq, color });
+          }
+          this._renderArrows();
+        }
+        return;
+      }
+
       if (!this.dragState) return;
       const { from, ghost, moved } = this.dragState;
       ghost.remove();

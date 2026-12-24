@@ -37,12 +37,53 @@ export function formatChips(amount, mode) {
 export class TableRenderer {
   constructor() {
     this.prevCommunityCount = 0;
+    this.prevSecondBoardCount = 0;
     this.prevPhase = null;
     this.prevHandNumber = null;
     this.revealedShowdownCards = new Set();
     this.handLogEntries = [];
     this.lastLoggedEventKey = null;
     this.displayInBB = false;
+    this.sessionGrades = this._loadSessionGrades();
+  }
+
+  _loadSessionGrades() {
+    const empty = { OPTIMAL: 0, ACCEPTABLE: 0, MISTAKE: 0, BLUNDER: 0 };
+    try {
+      const raw = sessionStorage.getItem('royal_gto_session_grades');
+      if (!raw) return empty;
+      const parsed = JSON.parse(raw);
+      return {
+        OPTIMAL: Number(parsed.OPTIMAL || 0),
+        ACCEPTABLE: Number(parsed.ACCEPTABLE || 0),
+        MISTAKE: Number(parsed.MISTAKE || 0),
+        BLUNDER: Number(parsed.BLUNDER || 0),
+      };
+    } catch {
+      return empty;
+    }
+  }
+
+  _saveSessionGrades() {
+    try {
+      sessionStorage.setItem('royal_gto_session_grades', JSON.stringify(this.sessionGrades));
+    } catch {
+      // Ignore storage quota/privacy errors
+    }
+  }
+
+  recordCoachFeedback(feedback) {
+    const grade = feedback?.grade;
+    if (!grade || !Object.prototype.hasOwnProperty.call(this.sessionGrades, grade)) return;
+    this.sessionGrades[grade] += 1;
+    this._saveSessionGrades();
+    this._renderSessionGrades();
+  }
+
+  resetSessionGrades() {
+    this.sessionGrades = { OPTIMAL: 0, ACCEPTABLE: 0, MISTAKE: 0, BLUNDER: 0 };
+    this._saveSessionGrades();
+    this._renderSessionGrades();
   }
 
   setDisplayInBB(enabled) {
@@ -60,6 +101,7 @@ export class TableRenderer {
 
   resetHandTracking() {
     this.prevCommunityCount = 0;
+    this.prevSecondBoardCount = 0;
     this.revealedShowdownCards.clear();
     this.handLogEntries = [];
     this.lastLoggedEventKey = null;
@@ -81,6 +123,7 @@ export class TableRenderer {
     this._renderCommunityCards(state);
     this._renderSecondBoard(state);
     this._renderSeats(state, lanPlayerId);
+    this._updateFeltSpotlight(state, lanPlayerId);
     this._renderResultBanner(state);
     this._recordLastEvent(state);
     this._renderCoachHud(state, coachVisible);
@@ -245,7 +288,12 @@ export class TableRenderer {
           isRabbit,
         });
         if (isNew) {
-          setTimeout(() => sound.playFlip(), Math.max(0, idx - this.prevCommunityCount) * 120);
+          const delayMs = Math.max(0, idx - this.prevCommunityCount) * 110;
+          const cardEl = slot.querySelector('.poker-card');
+          if (cardEl && delayMs > 0) {
+            cardEl.style.animationDelay = `${delayMs}ms`;
+          }
+          setTimeout(() => sound.playFlip(), delayMs);
         }
       } else {
         const cardEl = slot.querySelector('.poker-card');
@@ -269,20 +317,90 @@ export class TableRenderer {
     const secondCards = state.secondBoard;
     if (!Array.isArray(secondCards) || !secondCards.length) {
       board2.hidden = true;
+      board2.querySelectorAll('.card-slot').forEach((slot) => {
+        slot.className = 'card-slot';
+        slot.innerHTML = '';
+        delete slot.dataset.card;
+      });
+      this.prevSecondBoardCount = 0;
       return;
     }
 
     board2.hidden = false;
+    const winningCardsSet = this._getWinningCardsSet(state);
     const slots = board2.querySelectorAll('.card-slot');
     slots.forEach((slot, idx) => {
       const code = secondCards[idx];
       if (!code) {
         slot.className = 'card-slot';
         slot.innerHTML = '';
+        delete slot.dataset.card;
         return;
       }
-      slot.className = 'card-slot has-card';
-      slot.innerHTML = this._buildCardHtml(code, { flipAnim: false, isWinner: false });
+      const isNew = idx >= this.prevSecondBoardCount;
+      const isWinnerCard = winningCardsSet.has(code);
+      if (slot.dataset.card !== code) {
+        slot.dataset.card = code;
+        slot.className = 'card-slot has-card';
+        slot.innerHTML = this._buildCardHtml(code, {
+          flipAnim: isNew,
+          isWinner: isWinnerCard,
+        });
+        if (isNew) {
+          const delayMs = Math.max(0, idx - this.prevSecondBoardCount) * 110;
+          const cardEl = slot.querySelector('.poker-card');
+          if (cardEl && delayMs > 0) {
+            cardEl.style.animationDelay = `${delayMs}ms`;
+          }
+        }
+      } else {
+        const cardEl = slot.querySelector('.poker-card');
+        if (cardEl) {
+          cardEl.classList.toggle('winning-card', isWinnerCard);
+        }
+      }
+    });
+    this.prevSecondBoardCount = secondCards.length;
+  }
+
+  _updateFeltSpotlight(state) {
+    const spot = document.getElementById('felt-spotlight');
+    const felt = spot?.parentElement;
+    if (!spot || !felt) return;
+
+    const isEnded = ['SHOWDOWN', 'HAND_COMPLETE', 'TOURNAMENT_OVER', 'WAITING'].includes(state.phase);
+    let targetSeat = null;
+
+    if (!isEnded && state.activeSeat !== null && state.activeSeat !== undefined) {
+      targetSeat = state.activeSeat;
+    } else if (isEnded) {
+      const winner = (state.players || []).find((p) => p.isWinner);
+      if (winner) targetSeat = winner.seat;
+    }
+
+    if (targetSeat === null) {
+      spot.style.setProperty('--spot-opacity', '0');
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      const seatEl = document.querySelector(`.seat-node[data-seat="${targetSeat}"]`);
+      if (!seatEl) {
+        spot.style.setProperty('--spot-opacity', '0');
+        return;
+      }
+      const feltRect = felt.getBoundingClientRect();
+      const seatRect = seatEl.getBoundingClientRect();
+      if (feltRect.width <= 0 || feltRect.height <= 0) return;
+
+      const relX = ((seatRect.left + seatRect.width / 2 - feltRect.left) / feltRect.width) * 100;
+      const relY = ((seatRect.top + seatRect.height / 2 - feltRect.top) / feltRect.height) * 100;
+      const clampedX = Math.max(8, Math.min(92, relX));
+      const clampedY = Math.max(8, Math.min(92, relY));
+
+      spot.style.setProperty('--spot-x', `${clampedX.toFixed(1)}%`);
+      spot.style.setProperty('--spot-y', `${clampedY.toFixed(1)}%`);
+      spot.style.setProperty('--spot-opacity', '1');
     });
   }
 
@@ -605,6 +723,30 @@ export class TableRenderer {
     } else {
       fbEmpty.hidden = false;
       fbContent.hidden = true;
+    }
+
+    this._renderSessionGrades();
+  }
+
+  _renderSessionGrades() {
+    const g = this.sessionGrades;
+    const total = g.OPTIMAL + g.ACCEPTABLE + g.MISTAKE + g.BLUNDER;
+    const totalEl = document.getElementById('coach-session-total');
+    if (totalEl) totalEl.textContent = `${total} dec.`;
+
+    const keys = [
+      ['OPTIMAL', 'optimal'],
+      ['ACCEPTABLE', 'acceptable'],
+      ['MISTAKE', 'mistake'],
+      ['BLUNDER', 'blunder'],
+    ];
+
+    for (const [k, slug] of keys) {
+      const pct = total > 0 ? Math.round((g[k] / total) * 100) : 0;
+      const bar = document.getElementById(`cg-bar-${slug}`);
+      const txt = document.getElementById(`cg-pct-${slug}`);
+      if (bar) bar.style.width = `${pct}%`;
+      if (txt) txt.textContent = total > 0 ? `${pct}%` : '0%';
     }
   }
 

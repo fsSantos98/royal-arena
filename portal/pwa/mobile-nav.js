@@ -18,6 +18,7 @@
     { href: '/chess/', match: (p) => p.startsWith('/chess'), label: 'Xadrez', svg: '<path d="M7 20h10M9 17h6l1-6-4-3-4 3 1 6ZM12 4v4"/>' },
     { href: '/checkers/', match: (p) => p.startsWith('/checkers'), label: 'Damas', svg: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/>' },
     { href: '/ludo/', match: (p) => p.startsWith('/ludo'), label: 'Ludo', svg: '<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/>' },
+    { href: '/pool/', match: (p) => p.startsWith('/pool'), label: 'Sinuca', svg: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>' },
   ];
 
   const mount = () => {
@@ -37,7 +38,7 @@
           bottom: 0;
           z-index: 950;
           display: grid;
-          grid-template-columns: repeat(5, 1fr);
+          grid-template-columns: repeat(6, 1fr);
           background: rgba(9, 13, 21, 0.96);
           backdrop-filter: blur(14px);
           -webkit-backdrop-filter: blur(14px);

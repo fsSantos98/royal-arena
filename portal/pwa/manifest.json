@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Royal Strategy Arena",
   "short_name": "RoyalArena",
-  "description": "Pôquer Texas Hold'em GTO, Xadrez Grandmaster, Damas Brasileiras e Royal Ludo Arena em um único clube.",
+  "description": "Pôquer Texas Hold'em GTO, Xadrez Grandmaster, Damas Brasileiras, Royal Ludo Arena e Sinuca 3D em um único clube.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -15,7 +15,8 @@
     { "name": "Poker GTO", "short_name": "Pôquer", "url": "/poker/" },
     { "name": "Chess GM", "short_name": "Xadrez", "url": "/chess/" },
     { "name": "Checkers Pro", "short_name": "Damas", "url": "/checkers/" },
-    { "name": "Royal Ludo", "short_name": "Ludo", "url": "/ludo/" }
+    { "name": "Royal Ludo", "short_name": "Ludo", "url": "/ludo/" },
+    { "name": "Sinuca 3D", "short_name": "Sinuca", "url": "/pool/" }
   ],
   "icons": [
     {

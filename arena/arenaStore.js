@@ -33,6 +33,10 @@ export const ACHIEVEMENTS_CATALOG = [
   { code: 'LUDO_CHAMPION', title: 'Coroa do Ludo', description: 'Vença uma partida no Royal Ludo Arena.', icon: '👑' },
   { code: 'LUDO_HUNTER', title: 'Caçador de Peões', description: 'Capture 5 peças adversárias no Ludo.', icon: '🎯' },
   { code: 'LUDO_CUP_KING', title: 'Campeão da Copa', description: 'Vença uma Mini-Copa Melhor de 3 no Ludo.', icon: '🏆' },
+  { code: 'POOL_CHAMPION', title: 'Rei da Sinuca', description: 'Vença uma partida na Sinuca 3D.', icon: '🎱' },
+  { code: 'POOL_RUN_KING', title: 'Tacada de Mestre', description: 'Encaçape 4+ bolas seguidas na Sinuca 3D.', icon: '🔥' },
+  { code: 'POOL_SHARK_5', title: 'Mestre do Taco', description: 'Vença 5 partidas na Sinuca 3D.', icon: '💎' },
+  { code: 'ALL_AROUNDER', title: 'Estrategista Completo', description: 'Conclua missões em todas as 5 arenas no mesmo dia.', icon: '🌟' },
 ];
 
 const DAILY_MISSION_TEMPLATES = [
@@ -41,6 +45,7 @@ const DAILY_MISSION_TEMPLATES = [
   { code: 'PLAY_CHESS_1', title: 'Conclua 1 partida de Xadrez', target: 1, rewardXp: 100, rewardCoins: 120 },
   { code: 'PLAY_CHECKERS_1', title: 'Conclua 1 partida de Damas', target: 1, rewardXp: 100, rewardCoins: 120 },
   { code: 'PLAY_LUDO_1', title: 'Conclua 1 partida de Ludo', target: 1, rewardXp: 100, rewardCoins: 120 },
+  { code: 'PLAY_POOL_1', title: 'Conclua 1 partida de Sinuca 3D', target: 1, rewardXp: 110, rewardCoins: 130 },
 ];
 
 const SCHEMA_SQL = `
@@ -117,6 +122,10 @@ export class ArenaStore {
       'ALTER TABLE arena_meta_profile ADD COLUMN ludo_captures INTEGER NOT NULL DEFAULT 0;',
       'ALTER TABLE arena_meta_profile ADD COLUMN ludo_sixes INTEGER NOT NULL DEFAULT 0;',
       'ALTER TABLE arena_meta_profile ADD COLUMN ludo_cups_won INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN pool_matches INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN pool_wins INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN pool_potted INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN pool_best_run INTEGER NOT NULL DEFAULT 0;',
     ];
     for (const sql of migrations) {
       try {
@@ -183,6 +192,10 @@ export class ArenaStore {
         ludoCaptures: p.ludo_captures || 0,
         ludoSixes: p.ludo_sixes || 0,
         ludoCupsWon: p.ludo_cups_won || 0,
+        poolMatches: p.pool_matches || 0,
+        poolWins: p.pool_wins || 0,
+        poolPotted: p.pool_potted || 0,
+        poolBestRun: p.pool_best_run || 0,
       },
       missions: missions.map((m) => ({
         code: m.code,
@@ -400,8 +413,46 @@ export class ArenaStore {
         checkUnlock('LUDO_CUP_KING');
         break;
       }
+      case 'POOL_GAME_END': {
+        const payload = typeof value === 'object' && value !== null ? value : {};
+        const won = Boolean(payload.won);
+        const potted = Math.max(0, Math.floor(Number(payload.potted) || 0));
+        const bestRun = Math.max(0, Math.floor(Number(payload.bestRun) || 0));
+        const mode = String(payload.mode || 'Bola 8');
+        this.db.prepare(`
+          UPDATE arena_meta_profile
+          SET pool_matches = pool_matches + 1,
+              pool_wins = pool_wins + ?,
+              pool_potted = pool_potted + ?,
+              pool_best_run = MAX(pool_best_run, ?),
+              updated_at = ?
+          WHERE id = 1
+        `).run(won ? 1 : 0, potted, bestRun, new Date().toISOString());
+        this._incrementMission('PLAY_POOL_1', 1);
+        this.addXp(won ? 90 : 35);
+        this._addHistory('SINUCA 3D', `${mode} · ${potted} encaç. · seq ${bestRun}`, won ? 'WIN' : 'PLAY');
+        if (won) {
+          checkUnlock('FIRST_BLOOD');
+          checkUnlock('POOL_CHAMPION');
+        }
+        const totalPoolWins = this.db.prepare('SELECT pool_wins FROM arena_meta_profile WHERE id = 1').get().pool_wins;
+        if (totalPoolWins >= 5) checkUnlock('POOL_SHARK_5');
+        if (bestRun >= 4) checkUnlock('POOL_RUN_KING');
+        break;
+      }
       default:
         break;
+    }
+
+    // Conquista cruzada: jogou todas as 5 arenas (Pôquer, Xadrez, Damas, Ludo e Sinuca 3D) hoje
+    const today = this._todayKey();
+    const playedArenas = this.db.prepare(`
+      SELECT COUNT(*) AS cnt FROM arena_daily_missions
+      WHERE date_key = ? AND code IN ('PLAY_POKER_5','PLAY_CHESS_1','PLAY_CHECKERS_1','PLAY_LUDO_1','PLAY_POOL_1')
+        AND progress > 0
+    `).get(today);
+    if (playedArenas && playedArenas.cnt >= 5) {
+      checkUnlock('ALL_AROUNDER');
     }
 
     return { newlyUnlocked, summary: this.getSummary() };

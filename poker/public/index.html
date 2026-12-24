@@ -591,6 +591,7 @@
             <!-- Felt Rim & Surface -->
             <div class="table-rail">
               <div class="table-felt">
+                <div class="felt-spotlight" id="felt-spotlight" aria-hidden="true"></div>
                 <div class="felt-watermark">
                   <span class="wm-title">ROYAL GTO</span>
                   <span class="wm-blinds" id="felt-blinds">Blinds $2 / $5</span>
@@ -766,6 +767,29 @@
                 <p class="coach-reasoning" id="coach-feedback-summary"></p>
               </div>
             </div>
+
+            <!-- Session Grade Distribution -->
+            <div class="coach-section" id="coach-session-section">
+              <div class="coach-section-head">
+                <div class="coach-section-label">Distribuição da Sessão</div>
+                <div class="coach-session-meta">
+                  <span id="coach-session-total">0 dec.</span>
+                  <button type="button" class="btn-session-reset" id="btn-reset-session-grades" title="Zerar contagem da sessão" aria-label="Zerar contagem">↺</button>
+                </div>
+              </div>
+              <div class="coach-grade-bar" id="coach-grade-bar" aria-label="Distribuição de decisões do Coach GTO">
+                <div class="cg-seg cg-optimal" id="cg-bar-optimal" style="width:0%"></div>
+                <div class="cg-seg cg-acceptable" id="cg-bar-acceptable" style="width:0%"></div>
+                <div class="cg-seg cg-mistake" id="cg-bar-mistake" style="width:0%"></div>
+                <div class="cg-seg cg-blunder" id="cg-bar-blunder" style="width:0%"></div>
+              </div>
+              <div class="coach-grade-legend">
+                <div class="cg-item"><span class="cg-dot cg-optimal"></span><span class="cg-lbl">OPT</span><strong id="cg-pct-optimal">0%</strong></div>
+                <div class="cg-item"><span class="cg-dot cg-acceptable"></span><span class="cg-lbl">ACC</span><strong id="cg-pct-acceptable">0%</strong></div>
+                <div class="cg-item"><span class="cg-dot cg-mistake"></span><span class="cg-lbl">MIS</span><strong id="cg-pct-mistake">0%</strong></div>
+                <div class="cg-item"><span class="cg-dot cg-blunder"></span><span class="cg-lbl">BLD</span><strong id="cg-pct-blunder">0%</strong></div>
+              </div>
+            </div>
           </div>
         </aside>
       </div>
@@ -880,7 +904,10 @@
               <div class="replay-player" id="replay-player" hidden>
                 <div class="replay-top-meta">
                   <span id="replay-title">Mão #1</span>
-                  <span class="grade-badge" id="replay-worst-grade">OPTIMAL</span>
+                  <div class="replay-top-actions">
+                    <span class="grade-badge" id="replay-worst-grade">OPTIMAL</span>
+                    <button type="button" class="btn btn-outline btn-sm" id="btn-replay-export" title="Copiar histórico desta mão em texto">Copiar Texto</button>
+                  </div>
                 </div>
 
                 <div class="replay-stage">

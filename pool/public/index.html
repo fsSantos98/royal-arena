@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Royal Sinuca 3D — Vice Lounge · Bola 8, Bola 9 &amp; Prática</title>
+  <meta name="description" content="Sinuca 3D estilo Vice Lounge com mesa oficial 9 pés, física com efeito (spin), guia de bola fantasma, câmeras cinematográficas, IA tática e 2 jogadores." />
+  <meta name="theme-color" content="#0d0f17" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/pool/css/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/pool/vendor/three/build/three.module.js",
+        "three/addons/": "/pool/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-mount" aria-label="Mesa de sinuca 3D interativa"></div>
+
+  <!-- Topbar compacta de 1 linha -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-left">
+      <a href="/" class="icon-btn back-link" title="Voltar ao Portal" aria-label="Voltar ao Portal">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        <span class="hide-xs">Portal</span>
+      </a>
+      <span class="brand-title">Sinuca 3D</span>
+      <span class="hud-sep" aria-hidden="true">·</span>
+      <span class="hud-mode" id="hud-mode-label">Bola 8</span>
+    </div>
+
+    <div class="topbar-right">
+      <button type="button" class="icon-btn" id="btn-camera" title="Trocar câmera (C)">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span id="cam-label">Mira</span>
+      </button>
+
+      <select id="felt-theme-select" class="select-compact" aria-label="Cor do feltro">
+        <option value="vice">Vice Teal</option>
+        <option value="emerald">Verde Clube</option>
+        <option value="sapphire">Azul Torneio</option>
+      </select>
+
+      <button type="button" class="icon-btn" id="btn-audio" title="Ativar ou silenciar som" aria-label="Alternar som">
+        <svg id="audio-icon-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <svg id="audio-icon-off" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+      </button>
+
+      <button type="button" class="icon-btn" id="btn-hud-toggle" title="Modo Cinema (H)" aria-label="Ocultar ou mostrar controles">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Placar discreto no topo central (sem poluir o centro 3D) -->
+  <div class="score-strip hidden" id="score-strip" aria-live="polite">
+    <div class="player-slot active" id="p0-slot">
+      <span class="p-name" id="p0-name">Você</span>
+      <span class="p-group" id="p0-group">Aberta</span>
+      <span class="p-count tabular" id="p0-count">0</span>
+    </div>
+    <div class="turn-divider" id="turn-message">Saída da partida</div>
+    <div class="player-slot" id="p1-slot">
+      <span class="p-count tabular" id="p1-count">0</span>
+      <span class="p-group" id="p1-group">Aberta</span>
+      <span class="p-name" id="p1-name">Rival IA</span>
+    </div>
+  </div>
+
+  <!-- Dica de ação curta (ex: Bola na mão) -->
+  <div class="status-toast hidden" id="status-toast" role="status" aria-live="polite"></div>
+
+  <!-- Popover de Efeito (Spin / English) -->
+  <div class="spin-popover hidden" id="spin-popover" role="dialog" aria-label="Ajustar efeito da tacada">
+    <div class="spin-header">
+      <span>Efeito (Spin)</span>
+      <button type="button" class="text-btn" id="btn-spin-reset">Centralizar</button>
+    </div>
+    <div class="spin-pad" id="spin-pad" role="slider" aria-label="Ponto de impacto na bola branca" tabindex="0">
+      <div class="spin-cross-h"></div>
+      <div class="spin-cross-v"></div>
+      <div class="spin-dot" id="spin-dot"></div>
+    </div>
+    <div class="spin-meta tabular" id="spin-readout">Centro · 0 / 0</div>
+  </div>
+
+  <!-- Dock inferior colapsável (Zero oclusão central) -->
+  <div class="dock-wrapper hidden" id="dock-wrapper">
+    <button type="button" class="dock-handle" id="btn-dock-collapse" aria-expanded="true" aria-controls="control-dock">
+      <span id="dock-handle-label">Ocultar controles</span>
+      <svg id="dock-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+
+    <section class="control-dock" id="control-dock" aria-label="Controles da tacada">
+      <button type="button" class="dock-btn" id="btn-spin-open" title="Efeito (Follow / Draw / English)">
+        <span class="mini-cue-dot"><span class="mini-red" id="mini-spin-dot"></span></span>
+        <span>Efeito</span>
+      </button>
+
+      <div class="power-group">
+        <label for="power-slider" class="power-label">
+          <span>Força</span>
+          <strong class="tabular" id="power-value">65%</strong>
+        </label>
+        <input type="range" id="power-slider" min="8" max="100" value="65" aria-label="Força da tacada" />
+      </div>
+
+      <button type="button" class="strike-btn" id="btn-strike">
+        Tacar
+      </button>
+
+      <button type="button" class="dock-btn" id="btn-menu" title="Novo jogo / Trocar modo">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+        <span class="hide-xs">Menu</span>
+      </button>
+    </section>
+
+    <div class="dock-hint">
+      Arraste para mirar · Segure <kbd>Espaço</kbd> para tacar · <kbd>C</kbd> câmera · <kbd>H</kbd> cinema
+    </div>
+  </div>
+
+  <!-- Overlay inicial sobre a mesa 3D ao vivo -->
+  <div class="overlay" id="setup-overlay">
+    <div class="setup-card">
+      <div class="setup-kicker">Vice Lounge · Mesa 9 Pés</div>
+      <h1>Royal Sinuca 3D</h1>
+      <p class="setup-sub">Física realista com efeito, previsão de bola fantasma e câmeras cinematográficas.</p>
+
+      <div class="field-group">
+        <span class="field-label">Modalidade</span>
+        <div class="seg-row" id="mode-selector" role="radiogroup" aria-label="Modalidade">
+          <button type="button" class="seg-btn active" data-mode="eight">Bola 8</button>
+          <button type="button" class="seg-btn" data-mode="nine">Bola 9</button>
+          <button type="button" class="seg-btn" data-mode="practice">Prática Livre</button>
+        </div>
+      </div>
+
+      <div class="field-group" id="vs-field">
+        <span class="field-label">Adversário</span>
+        <div class="seg-row" id="vs-selector" role="radiogroup" aria-label="Adversário">
+          <button type="button" class="seg-btn active" data-vs="ai">Contra IA</button>
+          <button type="button" class="seg-btn" data-vs="pvp">2 Jogadores</button>
+        </div>
+      </div>
+
+      <div class="field-group" id="diff-field">
+        <span class="field-label">Nível da IA</span>
+        <div class="seg-row" id="diff-selector" role="radiogroup" aria-label="Nível da IA">
+          <button type="button" class="seg-btn" data-diff="iniciante">Iniciante</button>
+          <button type="button" class="seg-btn active" data-diff="casual">Bar da Praia</button>
+          <button type="button" class="seg-btn" data-diff="tubarao">Tubarão</button>
+        </div>
+      </div>
+
+      <button type="button" class="primary-cta" id="btn-start">Jogar Agora</button>
+    </div>
+  </div>
+
+  <!-- Modal de Fim de Partida -->
+  <div class="overlay hidden" id="victory-overlay">
+    <div class="setup-card victory-card">
+      <div class="setup-kicker" id="victory-kicker">Fim de Frame</div>
+      <h2 id="victory-title">Você venceu!</h2>
+      <p class="setup-sub" id="victory-reason">Bola 8 encaçapada com maestria.</p>
+
+      <div class="stats-grid">
+        <div class="stat-cell">
+          <span class="stat-label">Encaçapadas</span>
+          <strong class="tabular" id="v-potted">0</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Melhor sequência</span>
+          <strong class="tabular" id="v-streak">0</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Tacadas</span>
+          <strong class="tabular" id="v-shots">0</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Faltas</span>
+          <strong class="tabular" id="v-fouls">0</strong>
+        </div>
+      </div>
+
+      <div class="victory-actions">
+        <button type="button" class="primary-cta" id="btn-rematch">Revanche</button>
+        <button type="button" class="secondary-cta" id="btn-change-mode">Trocar Modo</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/pool/js/app.js"></script>
+</body>
+</html>

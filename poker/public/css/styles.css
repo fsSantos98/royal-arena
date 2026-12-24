@@ -1175,6 +1175,22 @@ body::after {
   overflow: visible;
 }
 
+.felt-spotlight {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  opacity: var(--spot-opacity, 0);
+  background: radial-gradient(
+    ellipse 240px 180px at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(245, 201, 98, 0.24) 0%,
+    rgba(16, 185, 129, 0.11) 42%,
+    transparent 74%
+  );
+  transition: opacity 0.38s ease, background 0.35s ease;
+}
+
 .felt-watermark {
   position: absolute;
   top: 23%;
@@ -1774,7 +1790,7 @@ body::after {
 }
 
 .bet-num-input {
-  width: 88px;
+  width: 96px;
   padding: 5px 8px;
   border-radius: 6px;
   background: rgba(6, 9, 19, 0.85);
@@ -1782,7 +1798,7 @@ body::after {
   color: var(--gold-light);
   font-family: var(--font-mono);
   font-weight: 700;
-  text-align: right;
+  text-align: center;
 }
 
 .main-action-buttons {
@@ -2011,6 +2027,98 @@ body::after {
 .feedback-compare {
   font-size: 12px;
   font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* Session Coach Grade Distribution */
+.coach-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.coach-session-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.btn-session-reset {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-session-reset:hover {
+  background: rgba(229, 184, 92, 0.16);
+  border-color: rgba(229, 184, 92, 0.45);
+  color: var(--gold-light);
+}
+
+.coach-grade-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cg-seg {
+  height: 100%;
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cg-optimal { background: #10b981; }
+.cg-acceptable { background: #22d3ee; }
+.cg-mistake { background: #f59e0b; }
+.cg-blunder { background: #ef4444; }
+
+.coach-grade-legend {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.cg-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  font-family: var(--font-mono);
+}
+
+.cg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.cg-lbl {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.cg-item strong {
+  font-size: 11px;
   color: var(--text-primary);
 }
 
@@ -2291,7 +2399,15 @@ body::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   font-weight: 800;
+}
+
+.replay-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .replay-stage {
@@ -2892,8 +3008,8 @@ body::after {
     letter-spacing: 0.02em;
   }
   .felt-watermark {
-    top: 66%;
-    opacity: 0.28;
+    top: 15%;
+    opacity: 0.24;
   }
 }
 

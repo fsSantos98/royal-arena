@@ -16,6 +16,9 @@ const PORTAL_DIR = path.join(__dirname, 'portal');
 const ASSETS_DIR = path.join(__dirname, 'src', 'assets', 'images');
 const LUDO_PUBLIC_DIR = path.join(__dirname, 'ludo', 'public');
 const LUDO_ENGINE_DIR = path.join(__dirname, 'ludo', 'src', 'engine');
+const POOL_PUBLIC_DIR = path.join(__dirname, 'pool', 'public');
+const POOL_ENGINE_DIR = path.join(__dirname, 'pool', 'src', 'engine');
+const THREE_VENDOR_DIR = path.join(__dirname, 'node_modules', 'three');
 
 const ASSET_MIME_TYPES = {
   '.jpg': 'image/jpeg',
@@ -112,6 +115,10 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
       res.writeHead(302, { Location: '/ludo/' });
       return res.end();
     }
+    if (rawUrl === '/pool') {
+      res.writeHead(302, { Location: '/pool/' });
+      return res.end();
+    }
 
     if (rawUrl.startsWith('/poker/')) {
       req.url = rawUrl.slice('/poker'.length) || '/';
@@ -144,6 +151,27 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
     if (rawUrl.startsWith('/ludo/')) {
       const subPath = rawUrl.slice('/ludo/'.length);
       if (serveSafeStatic(LUDO_PUBLIC_DIR, subPath || 'index.html', res)) return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not Found');
+    }
+
+    if (rawUrl.startsWith('/pool/vendor/three/')) {
+      const subPath = rawUrl.slice('/pool/vendor/three/'.length);
+      if (serveSafeStatic(THREE_VENDOR_DIR, subPath, res)) return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not Found');
+    }
+
+    if (rawUrl.startsWith('/pool/engine/')) {
+      const subPath = rawUrl.slice('/pool/engine/'.length);
+      if (serveSafeStatic(POOL_ENGINE_DIR, subPath, res)) return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not Found');
+    }
+
+    if (rawUrl.startsWith('/pool/')) {
+      const subPath = rawUrl.slice('/pool/'.length);
+      if (serveSafeStatic(POOL_PUBLIC_DIR, subPath || 'index.html', res)) return;
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Not Found');
     }
@@ -198,6 +226,7 @@ export function startUnifiedServer(port = Number(process.env.PORT || 3000)) {
     console.log(`Chess GM     : ${urls[0]}/chess/`);
     console.log(`Checkers Pro : ${urls[0]}/checkers/`);
     console.log(`Ludo Royal   : ${urls[0]}/ludo/`);
+    console.log(`Sinuca 3D    : ${urls[0]}/pool/`);
     if (urls.length > 1) {
       console.log(`LAN Access   : ${urls.slice(1).join(' | ')}`);
     }

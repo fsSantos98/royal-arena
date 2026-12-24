@@ -38,6 +38,7 @@ const STATS_KEY = 'ludo_stats_v1';
 const THEME_KEY = 'ludo_theme_v1';
 const SAVE_KEY = 'ludo_active_match_v1';
 const SPEED_KEY = 'ludo_speed_v1';
+const AUTO_MOVE_KEY = 'ludo_automove_v1';
 
 const ICONS = {
   star: '<svg class="cell-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12 2.4 14.9 8.7 21.8 9.4 16.6 14 18.1 20.8 12 17.3 5.9 20.8 7.4 14 2.2 9.4 9.1 8.7 12 2.4"/></svg>',
@@ -49,22 +50,36 @@ const ICONS = {
   mood: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/></svg>',
 };
 
-const DICE_PIPS = {
-  1: [[50, 50]],
-  2: [[28, 28], [72, 72]],
-  3: [[28, 28], [50, 50], [72, 72]],
-  4: [[28, 28], [72, 28], [28, 72], [72, 72]],
-  5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
-  6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
+const CUBE_PIP_SLOTS = {
+  1: [5],
+  2: [1, 9],
+  3: [1, 5, 9],
+  4: [1, 3, 7, 9],
+  5: [1, 3, 5, 7, 9],
+  6: [1, 3, 4, 6, 7, 9],
 };
 
-function renderDiceSvg(value = 6) {
-  const pips = DICE_PIPS[value] || DICE_PIPS[6];
-  const color = value === 6 ? '#be123c' : '#1b2232';
-  const circles = pips
-    .map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="10.2" fill="${color}"/>`)
-    .join('');
-  return `<svg viewBox="0 0 100 100" aria-hidden="true">${circles}</svg>`;
+function renderDiceFaceHtml(val) {
+  const active = CUBE_PIP_SLOTS[val] || CUBE_PIP_SLOTS[6];
+  let cells = '';
+  for (let i = 1; i <= 9; i++) {
+    cells += active.includes(i) ? '<span class="pip"></span>' : '<span></span>';
+  }
+  return `<div class="dice-face face-${val}">${cells}</div>`;
+}
+
+function ensureDiceCube(btn, value = 6) {
+  if (!btn) return null;
+  let cube = btn.querySelector('.dice-3d-cube');
+  if (!cube) {
+    btn.classList.add('has-3d');
+    const faces = [1, 2, 3, 4, 5, 6].map((v) => renderDiceFaceHtml(v)).join('');
+    btn.innerHTML = `<div class="dice-3d-scene"><div class="dice-3d-cube" data-value="${value}">${faces}</div></div>`;
+    cube = btn.querySelector('.dice-3d-cube');
+  } else {
+    cube.dataset.value = String(value);
+  }
+  return cube;
 }
 
 function escapeHtml(value) {
@@ -136,6 +151,7 @@ const config = {
   twoDice: false,
   cupEnabled: false,
   fastSpeed: false,
+  autoMoveSingle: false,
   seats: [
     { color: 'red', type: 'human', name: 'Você', difficulty: 'strategist' },
     { color: 'green', type: 'bot', name: 'Conde Verde', difficulty: 'strategist' },
@@ -148,6 +164,7 @@ try {
   const savedTheme = localStorage.getItem(THEME_KEY);
   if (savedTheme && ['obsidian', 'wood', 'cyber'].includes(savedTheme)) config.theme = savedTheme;
   config.fastSpeed = localStorage.getItem(SPEED_KEY) === 'fast';
+  config.autoMoveSingle = localStorage.getItem(AUTO_MOVE_KEY) === '1';
 } catch {
   // Ignore
 }
@@ -157,6 +174,7 @@ let gameState = null;
 let cupState = null; // { round: 1, total: 3, standings: {} }
 let isAnimating = false;
 let botTimer = null;
+let autoMoveTimer = null;
 let botBubbles = {};
 let matchStatsRecorded = false;
 const tokenElements = new Map();
@@ -195,6 +213,12 @@ function syncSpeedBtn() {
 function syncSoundIcon() {
   document.getElementById('icon-sound').innerHTML = sound.muted ? ICONS.soundOff : ICONS.soundOn;
   document.getElementById('label-sound').textContent = sound.muted ? 'Mudo' : 'Som';
+  const musicBtn = document.getElementById('btn-music');
+  if (musicBtn) {
+    const active = sound.musicEnabled && !sound.muted;
+    musicBtn.classList.toggle('is-active', active);
+    musicBtn.setAttribute('aria-pressed', String(active));
+  }
 }
 
 function applyTheme(theme) {
@@ -454,6 +478,26 @@ function spawnFxRing(pos, colorHex = '#f4d284') {
   setTimeout(() => ring.remove(), 540);
 }
 
+function spawnSparkBurst(pos, colorHex = '#f4d284', count = 14) {
+  const layer = document.getElementById('token-layer');
+  if (!layer) return;
+  const pct = gridToPercent(pos);
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+    const dist = 28 + Math.random() * 44;
+    const spark = document.createElement('div');
+    spark.className = 'fx-spark';
+    spark.style.left = `${pct.x}%`;
+    spark.style.top = `${pct.y}%`;
+    spark.style.background = i % 3 === 0 ? '#ffffff' : colorHex;
+    spark.style.color = colorHex;
+    spark.style.setProperty('--dx', `${(Math.cos(angle) * dist).toFixed(1)}px`);
+    spark.style.setProperty('--dy', `${(Math.sin(angle) * dist).toFixed(1)}px`);
+    layer.appendChild(spark);
+    setTimeout(() => spark.remove(), 600);
+  }
+}
+
 function triggerBoardShake() {
   boardFrame.classList.remove('shake');
   void boardFrame.offsetWidth;
@@ -617,19 +661,19 @@ function renderDiceControls() {
     const d1 = gameState.phase === 'move' ? vals[0] : (gameState.diceValue || 6);
     const d2 = gameState.phase === 'move' ? vals[1] : null;
 
-    btnRollDice.innerHTML = renderDiceSvg(d1 || 6);
+    ensureDiceCube(btnRollDice, d1 || 6);
     btnRollDice.disabled = gameState.phase === 'roll' ? !canHumanRoll : !(canHumanSelect && vals.length >= 1);
     btnRollDice.classList.toggle('selected-die', gameState.phase === 'move' && gameState.selectedDieIndex === 0 && vals.length >= 1);
     btnRollDice.classList.toggle('spent-die', gameState.phase === 'move' && vals.length < 1);
 
-    btnDie2.innerHTML = renderDiceSvg(d2 || 1);
+    ensureDiceCube(btnDie2, d2 || 1);
     btnDie2.disabled = !(canHumanSelect && vals.length >= 2);
     btnDie2.classList.toggle('selected-die', gameState.phase === 'move' && gameState.selectedDieIndex === 1 && vals.length >= 2);
     btnDie2.classList.toggle('spent-die', gameState.phase === 'move' && vals.length < 2);
   } else {
     btnRollDice.classList.remove('compact', 'selected-die', 'spent-die');
     btnDie2.hidden = true;
-    btnRollDice.innerHTML = renderDiceSvg(gameState.diceValue || 6);
+    ensureDiceCube(btnRollDice, gameState.diceValue || 6);
     btnRollDice.classList.toggle('rolled-six', gameState.diceValue === 6 && gameState.phase === 'move');
     btnRollDice.disabled = !canHumanRoll;
   }
@@ -682,6 +726,29 @@ function clearBotTimer() {
     clearTimeout(botTimer);
     botTimer = null;
   }
+  if (autoMoveTimer) {
+    clearTimeout(autoMoveTimer);
+    autoMoveTimer = null;
+  }
+}
+
+function scheduleAutoMoveIfNeeded() {
+  if (autoMoveTimer) {
+    clearTimeout(autoMoveTimer);
+    autoMoveTimer = null;
+  }
+  if (!config.autoMoveSingle || !gameState || isAnimating || gameState.phase !== 'move') return;
+  if (!isLocalHumanTurn()) return;
+  if (gameState.twoDice && (gameState.diceValues?.length || 0) > 1) return;
+  if (gameState.legalMoves.length !== 1) return;
+  const soleMove = gameState.legalMoves[0];
+  autoMoveTimer = setTimeout(() => {
+    autoMoveTimer = null;
+    if (!gameState || isAnimating || gameState.phase !== 'move' || !isLocalHumanTurn()) return;
+    if (gameState.legalMoves.length === 1 && gameState.legalMoves[0].tokenId === soleMove.tokenId) {
+      animatePathAndResolve(soleMove.tokenId);
+    }
+  }, speedMs(420));
 }
 
 function delay(ms) {
@@ -707,18 +774,26 @@ async function performRoll() {
   const rollingPlayer = getCurrentPlayer(gameState);
   isAnimating = true;
   btnRollDice.disabled = true;
+  ensureDiceCube(btnRollDice, gameState.diceValue || 6);
+  btnRollDice.classList.remove('rolling');
+  void btnRollDice.offsetWidth;
   btnRollDice.classList.add('rolling');
+  if (gameState.twoDice) {
+    ensureDiceCube(btnDie2, 1);
+    btnDie2.classList.remove('rolling');
+    void btnDie2.offsetWidth;
+    btnDie2.classList.add('rolling');
+  }
   sound.playDiceRoll();
   vibrate(22);
 
-  for (let i = 0; i < 4; i++) {
-    btnRollDice.innerHTML = renderDiceSvg(Math.floor(Math.random() * 6) + 1);
-    if (gameState.twoDice) btnDie2.innerHTML = renderDiceSvg(Math.floor(Math.random() * 6) + 1);
-    await delay(speedMs(72));
-  }
+  await delay(speedMs(440));
 
   const result = rollDice(gameState);
   btnRollDice.classList.remove('rolling');
+  btnDie2.classList.remove('rolling');
+  ensureDiceCube(btnRollDice, gameState.twoDice ? (gameState.diceValues?.[0] || result.roll) : result.roll);
+  if (gameState.twoDice) ensureDiceCube(btnDie2, gameState.diceValues?.[1] || 1);
   sound.playDiceLand(result.roll);
   saveActiveMatch();
 
@@ -750,6 +825,8 @@ async function performRoll() {
 
   if (rollingPlayer.type === 'bot') {
     scheduleBotIfNeeded(speedMs(460));
+  } else {
+    scheduleAutoMoveIfNeeded();
   }
 }
 
@@ -800,6 +877,7 @@ async function animatePathAndResolve(tokenId) {
     vibrate([35, 30, 55]);
     triggerBoardShake();
     spawnFxRing(finalPos, '#fb7185');
+    spawnSparkBurst(finalPos, '#fb7185', 16);
     for (const vid of event.capturedIds) {
       const vel = tokenElements.get(vid);
       if (vel) {
@@ -819,9 +897,12 @@ async function animatePathAndResolve(tokenId) {
       }
     }
   } else if (event.triggeredPowerUp) {
-    sound.playPowerUp();
+    const pType = event.triggeredPowerUp?.type || event.triggeredPowerUp || '';
+    sound.playPowerUp(pType);
     vibrate(25);
-    spawnFxRing(finalPos, '#34d399');
+    const pColor = pType === 'BOOST_2' ? '#fde047' : pType === 'SHIELD' ? '#38bdf8' : '#34d399';
+    spawnFxRing(finalPos, pColor);
+    spawnSparkBurst(finalPos, pColor, 14);
     if (actingPlayer.type === 'bot') {
       showBotBubble(actingPlayer.color, getBotReaction('power'));
     }
@@ -829,6 +910,7 @@ async function animatePathAndResolve(tokenId) {
     sound.playFinish();
     vibrate([20, 20, 40]);
     spawnFxRing(finalPos, '#f4d284');
+    spawnSparkBurst(finalPos, '#f4d284', 18);
     if (actingPlayer.type === 'bot') {
       showBotBubble(actingPlayer.color, getBotReaction('finish'));
     }
@@ -1166,8 +1248,9 @@ function connectLanEvents(code) {
           if (room.lastEvent.capturedIds?.length > 0) {
             sound.playCapture();
             triggerBoardShake();
-          } else if (room.lastEvent.triggeredPowerUp) sound.playPowerUp();
-          else if (room.lastEvent.toRel === 56) sound.playFinish();
+          } else if (room.lastEvent.triggeredPowerUp) {
+            sound.playPowerUp(room.lastEvent.triggeredPowerUp?.type || room.lastEvent.triggeredPowerUp || '');
+          } else if (room.lastEvent.toRel === 56) sound.playFinish();
           else sound.playHop(1);
         }
         renderHud();
@@ -1276,6 +1359,14 @@ document.getElementById('opt-exit-1-6').addEventListener('change', (e) => { conf
 document.getElementById('opt-blockade').addEventListener('change', (e) => { config.strictBlockade = e.target.checked; });
 document.getElementById('opt-two-dice').addEventListener('change', (e) => { config.twoDice = e.target.checked; });
 document.getElementById('opt-cup').addEventListener('change', (e) => { config.cupEnabled = e.target.checked; });
+const optAutoMove = document.getElementById('opt-auto-move');
+if (optAutoMove) {
+  optAutoMove.checked = config.autoMoveSingle;
+  optAutoMove.addEventListener('change', (e) => {
+    config.autoMoveSingle = e.target.checked;
+    try { localStorage.setItem(AUTO_MOVE_KEY, config.autoMoveSingle ? '1' : '0'); } catch { /* ignore */ }
+  });
+}
 
 document.querySelectorAll('#player-count-group .seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1295,6 +1386,12 @@ btnSpeed.addEventListener('click', () => {
   try { localStorage.setItem(SPEED_KEY, config.fastSpeed ? 'fast' : 'normal'); } catch { /* ignore */ }
   syncSpeedBtn();
   showToast(`Velocidade: ${config.fastSpeed ? 'Rápida' : 'Normal'}`);
+});
+
+document.getElementById('btn-music')?.addEventListener('click', () => {
+  const on = sound.toggleMusic();
+  syncSoundIcon();
+  showToast(on ? 'Lo-Fi ambiente ativado!' : 'Lo-Fi ambiente pausado.');
 });
 
 document.getElementById('btn-sound').addEventListener('click', () => {

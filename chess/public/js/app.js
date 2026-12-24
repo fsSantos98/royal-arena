@@ -123,6 +123,7 @@ class RoyalChessApp {
     document.getElementById('btn-rep-next')?.addEventListener('click', () => this.stepPly(1));
     document.getElementById('btn-rep-end')?.addEventListener('click', () => this.jumpToPly(null));
     document.getElementById('btn-copy-pgn')?.addEventListener('click', () => this.copyPgn());
+    document.getElementById('btn-copy-fen')?.addEventListener('click', () => this.copyFen());
 
     // Mobile collapsible sidebar drawer (Coach IA & Moves)
     const mobileToggle = document.getElementById('btn-mobile-sidebar-toggle');
@@ -1279,22 +1280,97 @@ class RoyalChessApp {
     const mobilePill = document.getElementById('eval-mobile-pill');
     if (mobilePill) mobilePill.textContent = label;
 
-    // Subtle check/checkmate board glow pulse
+    // Subtle check & dramatic checkmate board glow pulse
     const boardFrame = document.querySelector('#arena-view .board-frame');
     if (boardFrame) {
       boardFrame.classList.toggle('has-check', Boolean(this.chessState?.inCheck || this.chessState?.check));
+      boardFrame.classList.toggle('has-checkmate', this.chessState?.status === 'CHECKMATE');
     }
 
-    // Track evaluation history per ply for post-game advantage chart
-    const movesLen = Array.isArray(this.chessState?.moves) ? this.chessState.moves.length : 0;
+    // Track evaluation history per ply using chessState.history (supports live & replay)
+    const history = Array.isArray(this.chessState?.history) ? this.chessState.history : [];
+    const movesLen = history.length;
     if (movesLen === 0) {
       this._evalHistory = [];
-    } else if (typeof coach?.evalCp === 'number') {
+    } else {
       if (!Array.isArray(this._evalHistory)) this._evalHistory = [];
-      const existing = this._evalHistory.find((e) => e.ply === movesLen);
-      if (existing) existing.evalCp = coach.evalCp;
-      else this._evalHistory.push({ ply: movesLen, evalCp: coach.evalCp });
+      // Seed from embedded history evals if available
+      history.forEach((entry, idx) => {
+        const ply = idx + 1;
+        const cp = typeof entry?.evalCp === 'number' ? entry.evalCp : typeof entry?.eval === 'number' ? entry.eval : null;
+        if (cp !== null && !this._evalHistory.some((e) => e.ply === ply)) {
+          this._evalHistory.push({ ply, evalCp: cp });
+        }
+      });
+      if (typeof coach?.evalCp === 'number') {
+        const existing = this._evalHistory.find((e) => e.ply === movesLen);
+        if (existing) existing.evalCp = coach.evalCp;
+        else this._evalHistory.push({ ply: movesLen, evalCp: coach.evalCp });
+      }
+      this._evalHistory.sort((a, b) => a.ply - b.ply);
     }
+    this.renderEvalChart();
+  }
+
+  renderEvalChart() {
+    const bodyEl = document.getElementById('live-eval-chart-body');
+    const accEl = document.getElementById('live-eval-accuracy');
+    if (!bodyEl) return;
+
+    const coach = this.chessState?.coach;
+    if (accEl) {
+      const pct = Number(coach?.playerAccuracyPct || 0);
+      accEl.textContent = pct > 0 ? `Prec: ${pct.toFixed(1)}%` : 'Prec: —';
+      accEl.classList.toggle('high', pct >= 85);
+      accEl.classList.toggle('mid', pct >= 65 && pct < 85);
+    }
+
+    const pts = Array.isArray(this._evalHistory) ? this._evalHistory : [];
+    if (pts.length === 0) {
+      bodyEl.innerHTML = '<div class="eval-chart-empty">Jogue ou abra um replay para traçar a curva.</div>';
+      return;
+    }
+
+    const w = 260;
+    const h = 72;
+    const padX = 8;
+    const padY = 8;
+    const maxPly = Math.max(1, this.chessState?.history?.length || pts[pts.length - 1].ply);
+    const activePly = this.replayPly !== null ? this.replayPly : maxPly;
+
+    const clampCp = (cp) => Math.max(-700, Math.min(700, Number(cp || 0)));
+    const toX = (ply) => padX + (ply / maxPly) * (w - padX * 2);
+    const toY = (cp) => h / 2 - (clampCp(cp) / 700) * (h / 2 - padY);
+
+    const series = [{ ply: 0, evalCp: 0 }, ...pts];
+    const polyPts = series.map((p) => `${toX(p.ply).toFixed(1)},${toY(p.evalCp).toFixed(1)}`).join(' ');
+    const areaPath = `M ${toX(0).toFixed(1)},${(h / 2).toFixed(1)} L ${series
+      .map((p) => `${toX(p.ply).toFixed(1)},${toY(p.evalCp).toFixed(1)}`)
+      .join(' L ')} L ${toX(series[series.length - 1].ply).toFixed(1)},${(h / 2).toFixed(1)} Z`;
+
+    const dots = pts
+      .map((p) => {
+        const cx = toX(p.ply).toFixed(1);
+        const cy = toY(p.evalCp).toFixed(1);
+        const isCurrent = p.ply === activePly;
+        const fill = isCurrent ? '#f4d284' : p.evalCp >= 0 ? '#34d399' : '#fb7185';
+        return `<circle class="eval-chart-dot" data-ply="${p.ply}" cx="${cx}" cy="${cy}" r="${isCurrent ? 4.2 : 2.7}" fill="${fill}" stroke="#0b101b" stroke-width="1"><title>Lance ${p.ply}: ${(p.evalCp / 100 >= 0 ? '+' : '')}${(p.evalCp / 100).toFixed(1)}</title></circle>`;
+      })
+      .join('');
+
+    bodyEl.innerHTML = `
+      <svg class="eval-chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Curva de avaliação da partida">
+        <line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" stroke="rgba(148,163,184,0.3)" stroke-dasharray="3 3" stroke-width="1" />
+        <path d="${areaPath}" fill="rgba(229,184,92,0.16)" />
+        <polyline points="${polyPts}" fill="none" stroke="#e5b85c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+        ${dots}
+      </svg>
+      <div class="eval-chart-hint">Clique em um ponto para revisar o lance · Botão direito no tabuleiro desenha setas</div>
+    `;
+
+    bodyEl.querySelectorAll('.eval-chart-dot[data-ply]').forEach((dot) => {
+      dot.addEventListener('click', () => this.jumpToPly(Number(dot.dataset.ply)));
+    });
   }
 
   renderCoachPanel() {
@@ -1451,6 +1527,7 @@ class RoyalChessApp {
       arrows: [],
     });
     this.renderMoveList();
+    this.renderEvalChart();
   }
 
   stepPly(delta) {
@@ -1471,6 +1548,22 @@ class RoyalChessApp {
       .map((m, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ${m.san}` : m.san))
       .join(' ');
     navigator.clipboard?.writeText(pgn).then(() => showToast('Lances SAN copiados!', 'success'));
+  }
+
+  copyFen() {
+    if (!this.chessState) return;
+    const history = this.chessState.history || [];
+    const fen =
+      this.replayPly === null
+        ? this.chessState.fen
+        : this.replayPly === 0
+          ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+          : history[this.replayPly - 1]?.fen || this.chessState.fen;
+    if (!fen) return;
+    navigator.clipboard?.writeText(fen).then(
+      () => showToast('FEN copiado!', 'success'),
+      () => showToast(fen, 'info')
+    );
   }
 }
 

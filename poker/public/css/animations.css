@@ -15,22 +15,28 @@
 
 @keyframes cardFlipReveal {
   0% {
-    transform: rotateY(180deg) scale(0.95);
+    opacity: 0.2;
+    transform: translateY(-16px) translateZ(38px) rotateY(180deg) scale(1.04);
   }
-  60% {
-    transform: rotateY(-8deg) scale(1.05);
+  48% {
+    opacity: 1;
+    transform: translateY(-6px) translateZ(24px) rotateY(88deg) scale(1.1);
+  }
+  78% {
+    transform: translateY(-2px) translateZ(8px) rotateY(-10deg) scale(1.05);
   }
   100% {
-    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+    transform: translateY(0) translateZ(0) rotateY(0deg) scale(1);
   }
 }
 
 @keyframes winnerGlow {
   0%, 100% {
-    box-shadow: 0 0 0 2px #e5b85c, 0 0 16px rgba(229, 184, 92, 0.7);
+    box-shadow: 0 0 0 2px #f5c962, 0 0 18px rgba(245, 201, 98, 0.85), 0 6px 18px rgba(0, 0, 0, 0.55);
   }
   50% {
-    box-shadow: 0 0 0 3px #10b981, 0 0 26px rgba(16, 185, 129, 0.78);
+    box-shadow: 0 0 0 3px #ffe08a, 0 0 30px rgba(245, 201, 98, 0.95), 0 8px 24px rgba(16, 185, 129, 0.45);
   }
 }
 
@@ -114,10 +120,16 @@
 }
 
 .anim-flip {
-  animation: cardFlipReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cardFlipReveal 0.58s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.poker-card.winning-card {
+  transform: translateY(-4px) scale(1.04);
+  z-index: 4;
 }
 
 .poker-card.winning-card .card-front {
+  border-color: #f5c962;
   animation: winnerGlow 1.3s ease-in-out infinite;
 }
 

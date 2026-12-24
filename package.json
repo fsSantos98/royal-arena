@@ -1,7 +1,7 @@
 {
   "name": "royal-arena",
   "version": "1.0.0",
-  "description": "Royal Strategy Arena — Plataforma unificada de Poker Texas Hold'em GTO, Xadrez Grandmaster, Damas Brasileiras e Royal Ludo Arena, com SQLite nativo, torneios e multiplayer LAN.",
+  "description": "Royal Strategy Arena — Plataforma unificada de Poker Texas Hold'em GTO, Xadrez Grandmaster, Damas Brasileiras, Royal Ludo Arena e Sinuca 3D Vice Lounge.",
   "type": "module",
   "main": "server.js",
   "engines": {
@@ -12,10 +12,14 @@
     "start:poker": "node poker/src/server.js",
     "start:chess": "node chess/src/server.js",
     "start:checkers": "node checkers/src/server.js",
-    "test": "node --test poker/tests/*.test.js chess/tests/*.test.js checkers/tests/*.test.js ludo/tests/*.test.js tests/*.test.js",
+    "test": "node --test poker/tests/*.test.js chess/tests/*.test.js checkers/tests/*.test.js ludo/tests/*.test.js pool/tests/*.test.js tests/*.test.js",
     "test:poker": "node --test poker/tests/*.test.js",
     "test:chess": "node --test chess/tests/*.test.js",
     "test:checkers": "node --test checkers/tests/*.test.js",
-    "test:ludo": "node --test ludo/tests/*.test.js"
+    "test:ludo": "node --test ludo/tests/*.test.js",
+    "test:pool": "node --test pool/tests/*.test.js"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
   }
 }

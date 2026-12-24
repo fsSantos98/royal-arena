@@ -143,6 +143,9 @@ export class CheckersBoardView {
     this.partialPath = [];
     this.previewMove = null;
     this.mandatorySquares = new Set();
+    this.userArrows = [];
+    this.userHighlights = new Map();
+    this.rightDragStart = null;
     this.lastAnimatedKey = null;
 
     // Drag state
@@ -231,6 +234,18 @@ export class CheckersBoardView {
     this.partialPath = [];
     this.previewMove = null;
     this.mandatorySquares.clear();
+  }
+
+  _syncAutoMandatoryGlow() {
+    if (!this._canPlayerInteract() || this.selectedFrom !== null) {
+      return;
+    }
+    const legal = this.state?.legalMoves || [];
+    const hasCaptures = legal.some((m) => Array.isArray(m.captures) && m.captures.length > 0);
+    this.mandatorySquares.clear();
+    if (hasCaptures) {
+      for (const m of legal) this.mandatorySquares.add(m.from);
+    }
   }
 
   _visualToLogical(vr, vc) {
@@ -391,18 +406,37 @@ export class CheckersBoardView {
       }
     });
 
-    // Unified Pointer Events for click/tap AND smooth drag-and-drop (desktop + touch)
+    this.gridEl.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+    });
+
+    // Unified Pointer Events for click/tap, drag-and-drop, and right-click study arrows
     this.gridEl.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
       const sqEl = ev.target.closest('.square');
       if (!sqEl || sqEl.dataset.sq === undefined) return;
       const sq = Number(sqEl.dataset.sq);
+
+      if (ev.button === 2 && ev.pointerType === 'mouse') {
+        ev.preventDefault();
+        const color = ev.shiftKey ? '#22c55e' : ev.altKey ? '#ef4444' : '#00f0ff';
+        this.rightDragStart = { sq, color };
+        return;
+      }
+
+      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+
+      // Clear manual study drawings on left-click empty square
+      const piece = this.state?.board?.[sq];
+      if (!piece && (this.userArrows.length > 0 || this.userHighlights.size > 0)) {
+        this.userArrows = [];
+        this.userHighlights.clear();
+        this.render();
+      }
 
       if (!this._canPlayerInteract()) return;
 
       const legal = this.state.legalMoves || [];
       const hasMovesFromSq = legal.some((m) => m.from === sq);
-      const piece = this.state.board?.[sq];
 
       // Start drag if user grabs a movable own piece
       if (hasMovesFromSq && piece && pieceColor(piece) === this.playerColor) {
@@ -463,6 +497,25 @@ export class CheckersBoardView {
     });
 
     window.addEventListener('pointerup', (ev) => {
+      if (this.rightDragStart) {
+        const { sq: fromSq, color } = this.rightDragStart;
+        this.rightDragStart = null;
+        const elem = document.elementFromPoint(ev.clientX, ev.clientY);
+        const sqEl = elem?.closest?.('.square');
+        const targetSq = sqEl && sqEl.dataset.sq !== undefined ? Number(sqEl.dataset.sq) : null;
+        if (targetSq === fromSq) {
+          if (this.userHighlights.get(fromSq) === color) this.userHighlights.delete(fromSq);
+          else this.userHighlights.set(fromSq, color);
+          this.render();
+        } else if (targetSq !== null) {
+          const idx = this.userArrows.findIndex((a) => a.from === fromSq && a.to === targetSq && a.color === color);
+          if (idx >= 0) this.userArrows.splice(idx, 1);
+          else this.userArrows.push({ from: fromSq, to: targetSq, color });
+          this._renderCoachArrows();
+        }
+        return;
+      }
+
       if (!this.dragState) return;
       const ds = this.dragState;
       this.dragState = null;
@@ -498,6 +551,7 @@ export class CheckersBoardView {
   }
 
   render() {
+    this._syncAutoMandatoryGlow();
     const board = this.state?.board || createInitialBoard();
     const lastMove = this.state?.lastMove || null;
     const animMove = this.pendingMoveAnim;
@@ -533,6 +587,12 @@ export class CheckersBoardView {
         if (this.selectedFrom === sq) sqEl.classList.add('selected');
         if (visitedSet.has(sq)) sqEl.classList.add('chain-visited');
         if (this.mandatorySquares.has(sq)) sqEl.classList.add('mandatory-source');
+        if (this.userHighlights.has(sq)) {
+          const hlColor = this.userHighlights.get(sq);
+          if (hlColor === '#22c55e') sqEl.classList.add('user-hl-green');
+          else if (hlColor === '#ef4444') sqEl.classList.add('user-hl-red');
+          else sqEl.classList.add('user-hl-cyan');
+        }
 
         if (lastMove) {
           if (lastMove.from === sq) sqEl.classList.add('last-move-from');
@@ -673,10 +733,11 @@ export class CheckersBoardView {
 
   _renderCoachArrows() {
     this.coachSvg.innerHTML = '';
-    if (!this.coachArrows.length) return;
+    const allArrows = [...this.coachArrows, ...this.userArrows];
+    if (!allArrows.length) return;
 
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-    this.coachArrows.forEach((arrow, idx) => {
+    allArrows.forEach((arrow, idx) => {
       const color = arrow.color || (arrow.kind === 'THREAT' ? '#ef4444' : '#22c55e');
       const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
       marker.setAttribute('id', `coach-head-${idx}`);
@@ -694,7 +755,7 @@ export class CheckersBoardView {
     });
     this.coachSvg.appendChild(defs);
 
-    this.coachArrows.forEach((arrow, idx) => {
+    allArrows.forEach((arrow, idx) => {
       if (arrow.from === undefined || arrow.to === undefined) return;
       const p1 = this._logicalToCenter(arrow.from);
       const p2 = this._logicalToCenter(arrow.to);

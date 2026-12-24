@@ -164,6 +164,12 @@ class PokerApp {
       this.modals.openRangesModal(human?.position || 'BTN');
     });
 
+    // Reset Session Coach Grades
+    document.getElementById('btn-reset-session-grades')?.addEventListener('click', () => {
+      this.tableRenderer.resetSessionGrades();
+      this.showToast('Distribuição da sessão zerada.', 'info');
+    });
+
     // Open MTT Leaderboard Modal
     document.getElementById('btn-mtt-leaderboard')?.addEventListener('click', () => {
       if (this.gameState) {
@@ -556,8 +562,11 @@ class PokerApp {
       const res = this.lanSession
         ? await api.roomAction(this.lanSession.room.id, this.lanSession.playerId, action, amount)
         : await api.sendAction(action, amount);
-      if (res.coachFeedback?.grade === 'OPTIMAL') {
-        this._emitArenaEvent('POKER_OPTIMAL', { action });
+      if (res.coachFeedback) {
+        this.tableRenderer.recordCoachFeedback(res.coachFeedback);
+        if (res.coachFeedback.grade === 'OPTIMAL') {
+          this._emitArenaEvent('POKER_OPTIMAL', { action });
+        }
       }
       if (res.gameState) {
         this._updateState(res.gameState);
@@ -576,9 +585,6 @@ class PokerApp {
       const res = this.lanSession
         ? await api.roomNextHand(this.lanSession.room.id, this.lanSession.playerId)
         : await api.nextHand();
-      if (res.coachFeedback?.grade === 'OPTIMAL') {
-        this._emitArenaEvent('POKER_OPTIMAL', { action });
-      }
       if (res.gameState) {
         this._updateState(res.gameState);
       }

@@ -11,7 +11,7 @@ describe('Unified Server HTTP Smoke Tests', () => {
 
     try {
       // Páginas principais e PWA
-      for (const route of ['/', '/poker/', '/chess/', '/checkers/', '/ludo/', '/manifest.json', '/sw.js', '/mobile-nav.js']) {
+      for (const route of ['/', '/poker/', '/chess/', '/checkers/', '/ludo/', '/pool/', '/manifest.json', '/sw.js', '/mobile-nav.js']) {
         const res = await fetch(`${base}${route}`);
         assert.equal(res.status, 200, `Rota ${route} deveria retornar 200`);
         assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
@@ -19,11 +19,17 @@ describe('Unified Server HTTP Smoke Tests', () => {
       }
 
       // Redirecionamentos limpos sem barra final
-      for (const shortRoute of ['/poker', '/chess', '/checkers', '/ludo']) {
+      for (const shortRoute of ['/poker', '/chess', '/checkers', '/ludo', '/pool']) {
         const res = await fetch(`${base}${shortRoute}`, { redirect: 'manual' });
         assert.equal(res.status, 302);
         assert.equal(res.headers.get('location'), `${shortRoute}/`);
       }
+
+      // Módulos puros do Ludo e da Sinuca 3D + Three.js local
+      const poolEngineRes = await fetch(`${base}/pool/engine/physics.js`);
+      assert.equal(poolEngineRes.status, 200);
+      const threeRes = await fetch(`${base}/pool/vendor/three/build/three.module.js`);
+      assert.equal(threeRes.status, 200);
 
       // Módulo puro compartilhado do Ludo e API da Arena
       const engineRes = await fetch(`${base}/ludo/engine/rules.js`);
@@ -72,6 +78,8 @@ describe('Unified Server HTTP Smoke Tests', () => {
       // Bloqueio de path traversal
       const travRes = await fetch(`${base}/ludo/..%2F..%2Fserver.js`);
       assert.equal(travRes.status, 404);
+      const poolTravRes = await fetch(`${base}/pool/vendor/three/..%2F..%2Fserver.js`);
+      assert.equal(poolTravRes.status, 404);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       // Encerra timers pendentes de bots no test runner

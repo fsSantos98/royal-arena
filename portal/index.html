@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Royal Strategy Arena — Pôquer, Xadrez &amp; Damas</title>
+  <title>Royal Strategy Arena — Pôquer, Xadrez, Damas &amp; Ludo</title>
   <meta name="description" content="Arena moderna de estratégia: Pôquer Texas Hold'em GTO, Xadrez Grandmaster e Damas Brasileiras com treino inteligente, Boss Rush e multiplayer LAN." />
   <meta name="theme-color" content="#090b10" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -450,7 +450,7 @@
 
     .arenas-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 22px;
       margin-bottom: 36px;
     }
@@ -492,6 +492,7 @@
     .arena-card:nth-child(1) { animation-delay: 0.08s; }
     .arena-card:nth-child(2) { animation-delay: 0.14s; }
     .arena-card:nth-child(3) { animation-delay: 0.20s; }
+    .arena-card:nth-child(4) { animation-delay: 0.26s; }
 
     .arena-card::before {
       content: '';
@@ -516,6 +517,7 @@
     .arena-card.poker:hover { border-color: rgba(16, 185, 129, 0.52); }
     .arena-card.chess:hover { border-color: rgba(229, 184, 92, 0.58); }
     .arena-card.checkers:hover { border-color: rgba(225, 29, 72, 0.52); }
+    .arena-card.ludo:hover { border-color: rgba(59, 130, 246, 0.58); }
 
     .ui-icon {
       width: 14px;
@@ -569,6 +571,7 @@
     .arena-card.poker .card-media-label { color: var(--emerald-bright); }
     .arena-card.chess .card-media-label { color: var(--gold-bright); }
     .arena-card.checkers .card-media-label { color: var(--crimson-bright); }
+    .arena-card.ludo .card-media-label { color: #60a5fa; }
 
     .card-body {
       padding: 16px 22px 22px;
@@ -619,6 +622,7 @@
 
     .arena-card.poker .features-list li::before { background: var(--emerald); }
     .arena-card.checkers .features-list li::before { background: var(--crimson-bright); }
+    .arena-card.ludo .features-list li::before { background: #3b82f6; }
 
     .stats-row {
       margin-top: auto;
@@ -682,6 +686,11 @@
 
     .arena-card.checkers .arena-cta {
       background: var(--crimson);
+      color: #ffffff;
+    }
+
+    .arena-card.ludo .arena-cta {
+      background: #3b82f6;
       color: #ffffff;
     }
 
@@ -1009,11 +1018,27 @@
 
     @media (max-width: 560px) {
       .topbar-inner {
-        padding: 12px 16px;
-        gap: 12px;
+        padding: 10px 12px;
+        gap: 8px;
       }
       .brand-link {
-        font-size: 16px;
+        font-size: 13.5px;
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .brand-link span {
+        display: block;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .nav-cta {
+        padding: 6px 9px;
+        font-size: 11px;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
       .container {
         padding: 24px 16px 40px;
@@ -1062,6 +1087,7 @@
         <a href="/poker/" class="nav-link">Pôquer</a>
         <a href="/chess/" class="nav-link">Xadrez</a>
         <a href="/checkers/" class="nav-link">Damas</a>
+        <a href="/ludo/" class="nav-link">Ludo</a>
         <a href="#missoes" class="nav-link">Missões</a>
       </nav>
 
@@ -1079,10 +1105,10 @@
 
   <div class="container">
     <section class="hero">
-      <div class="hero-kicker">Clube de Estratégia · Pôquer, Xadrez e Damas</div>
+      <div class="hero-kicker">Clube de Estratégia · Pôquer, Xadrez, Damas e Ludo</div>
       <h1>Domine cada mesa e tabuleiro em um único clube</h1>
       <p class="hero-subtitle">
-        Treine Pôquer Texas Hold'em contra IA GTO, enfrente o motor Grandmaster de Xadrez e dispute Damas Brasileiras — com progressão unificada, missões diárias, Boss Rush e salas LAN.
+        Treine Pôquer Texas Hold'em contra IA GTO, enfrente o motor Grandmaster de Xadrez, dispute Damas Brasileiras e role os dados no Royal Ludo Arena.
       </p>
     </section>
 
@@ -1187,6 +1213,29 @@
             <div class="stat-pair"><span>Arena Coins</span><strong id="checkers-coins">1000</strong></div>
           </div>
           <a class="arena-cta" href="/checkers/">Entrar na Arena de Damas →</a>
+        </div>
+      </article>
+
+      <article class="arena-card ludo">
+        <div class="card-media">
+          <img src="/assets/ludo_club_bg_1798115194246.jpg" alt="Tabuleiro artesanal de Ludo com peões de vidro rubi, esmeralda, ouro e safira e dados em clube noturno" referrerpolicy="no-referrer" />
+          <span class="card-media-label">Clássico, Turbo &amp; Poderes · 2 a 4 Jogadores</span>
+        </div>
+        <div class="card-body">
+          <h3 class="card-title">Royal Ludo Arena</h3>
+          <p class="card-desc">
+            Ludo tático e vibrante com bots de 3 personalidades, modo local no mesmo aparelho, Turbo e casas de poder.
+          </p>
+          <ul class="features-list">
+            <li>Modos Clássico, Turbo e Poderes (Escudo, +2 e Dado Extra)</li>
+            <li>Bots Casual, Estrategista e Implacável com reações divertidas</li>
+            <li>3 temas de tabuleiro, som sintetizado e confete na vitória</li>
+          </ul>
+          <div class="stats-row">
+            <div class="stat-pair"><span>Vitórias</span><strong id="ludo-wins">0</strong></div>
+            <div class="stat-pair"><span>Partidas</span><strong id="ludo-matches">0</strong></div>
+          </div>
+          <a class="arena-cta" href="/ludo/">Entrar na Arena de Ludo →</a>
         </div>
       </article>
     </main>
@@ -1427,6 +1476,13 @@
           document.getElementById('checkers-coins').textContent = String(chkp.arenaCoins ?? chkp.arena_coins ?? 1000);
         }
         if (arenaRes?.ok) renderArenaSummary(arenaRes);
+        try {
+          const ludoStats = JSON.parse(localStorage.getItem('ludo_stats_v1') || '{}');
+          document.getElementById('ludo-wins').textContent = String(Number(ludoStats.wins || 0));
+          document.getElementById('ludo-matches').textContent = String(Number(ludoStats.matches || 0));
+        } catch {
+          // Silent fallback
+        }
       } catch {
         // Silent fallback
       }

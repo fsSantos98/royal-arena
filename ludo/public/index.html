@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-board-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Royal Ludo Arena — Clássico, Turbo &amp; Poderes</title>
+  <meta name="description" content="Jogue Ludo contra bots estrategistas ou amigos no mesmo dispositivo, com modos Clássico, Turbo e Poderes da Arena." />
+  <meta name="theme-color" content="#0b101b" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/animations.css" />
+</head>
+<body>
+  <canvas id="confetti-canvas"></canvas>
+
+  <button id="btn-exit-focus" class="focus-exit-fab" type="button" hidden>
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>
+    Sair do Foco
+  </button>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <a href="/" class="back-hub" title="Voltar ao Portal Hub">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          <span class="hide-sm">Portal</span>
+        </a>
+        <div class="brand-title">
+          <div class="brand-emblem" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
+              <rect x="3" y="3" width="18" height="18" rx="4" fill="#111827" stroke="#e5b85c" stroke-width="1.8"/>
+              <circle cx="8.5" cy="8.5" r="2" fill="#fb7185"/>
+              <circle cx="15.5" cy="8.5" r="2" fill="#34d399"/>
+              <circle cx="15.5" cy="15.5" r="2" fill="#fde047"/>
+              <circle cx="8.5" cy="15.5" r="2" fill="#60a5fa"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1><span class="hide-sm">Royal </span>Ludo Arena</h1>
+            <span>Clube de Estratégia · Local &amp; IA</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <select id="theme-select-top" class="theme-select" aria-label="Tema do Tabuleiro">
+          <option value="obsidian">Obsidian</option>
+          <option value="wood">Madeira</option>
+          <option value="cyber">Cyber</option>
+        </select>
+        <button id="btn-focus" class="icon-btn" type="button" title="Modo Foco">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          <span class="hide-sm">Foco</span>
+        </button>
+        <button id="btn-sound" class="icon-btn" type="button" title="Alternar Som">
+          <svg id="icon-sound" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+          <span id="label-sound" class="hide-sm">Som</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Lobby / Configuration View -->
+  <main id="lobby-view" class="lobby-view">
+    <section class="lobby-hero">
+      <div class="hero-kicker">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15 9 22 9.5 16.5 14 18 21 12 17.5 6 21 7.5 14 2 9.5 9 9 12 2"/></svg>
+        Salão de Dados &amp; Estratégia
+      </div>
+      <h2>Royal Ludo Arena</h2>
+      <p>
+        Enfrente bots com personalidade ou reúna até 4 amigos no mesmo aparelho. Role o dado, proteja suas peças nas estrelas e conquiste o trono central.
+      </p>
+    </section>
+
+    <section class="stats-strip" aria-label="Suas Estatísticas de Ludo">
+      <div class="stat-box"><span>Partidas</span><strong id="stat-matches">0</strong></div>
+      <div class="stat-box"><span>Vitórias</span><strong id="stat-wins">0</strong></div>
+      <div class="stat-box"><span>Capturas</span><strong id="stat-captures">0</strong></div>
+      <div class="stat-box"><span>Dados 6</span><strong id="stat-sixes">0</strong></div>
+    </section>
+
+    <div class="lobby-grid">
+      <section class="panel">
+        <h3>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>
+          Modo de Jogo
+        </h3>
+
+        <div class="mode-grid" id="mode-grid">
+          <button class="mode-card active" type="button" data-mode="classic">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18h18l-2-10-4.5 4L12 5l-2.5 7L5 8l-2 10Z"/></svg>
+            <strong>Clássico</strong>
+            <small>4 peças, estrela segura e penalidade de três 6.</small>
+          </button>
+          <button class="mode-card" type="button" data-mode="turbo">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <strong>Turbo</strong>
+            <small>3 peças e 1 já sai jogando para partidas rápidas.</small>
+          </button>
+          <button class="mode-card" type="button" data-mode="powers">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 6v6c0 5 3.4 8.8 8 10 4.6-1.2 8-5 8-10V6l-8-4Z"/></svg>
+            <strong>Poderes</strong>
+            <small>Casas com Escudo Real, +2 Avanço e Dado Extra.</small>
+          </button>
+        </div>
+
+        <div class="count-row">
+          <label>Número de Jogadores</label>
+          <div class="segmented" id="player-count-group">
+            <button type="button" class="seg-btn" data-count="2">2</button>
+            <button type="button" class="seg-btn" data-count="3">3</button>
+            <button type="button" class="seg-btn active" data-count="4">4</button>
+          </div>
+        </div>
+
+        <h3 style="margin-top:6px;">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
+          Estilo do Tabuleiro
+        </h3>
+        <div class="theme-grid" id="theme-grid">
+          <button class="theme-btn active" type="button" data-theme="obsidian">
+            <span class="theme-swatch" style="background:linear-gradient(90deg,#0c111b,#e5b85c,#171f30);"></span>
+            Obsidian Royal
+          </button>
+          <button class="theme-btn" type="button" data-theme="wood">
+            <span class="theme-swatch" style="background:linear-gradient(90deg,#5e3a1e,#f1e3ca,#c99a5b);"></span>
+            Madeira Nobre
+          </button>
+          <button class="theme-btn" type="button" data-theme="cyber">
+            <span class="theme-swatch" style="background:linear-gradient(90deg,#070d1d,#00f5d4,#6366f1);"></span>
+            Neon Cyber
+          </button>
+        </div>
+
+        <div class="powers-legend">
+          <div class="legend-item">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fde047" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>+2 Avanço</span>
+          </div>
+          <div class="legend-item">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#38bdf8" stroke-width="2.2"><path d="M12 2 4 6v6c0 5 3.4 8.8 8 10 4.6-1.2 8-5 8-10V6l-8-4Z"/></svg>
+            <span>Escudo Real</span>
+          </div>
+          <div class="legend-item">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#34d399" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span>Dado Extra</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="3"/><path d="M3 19v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="17" cy="8" r="2.5"/><path d="M17 13a4 4 0 0 1 4 4v2"/></svg>
+          Mesa &amp; Participantes
+        </h3>
+
+        <div id="seats-list" class="seats-list"></div>
+
+        <button id="btn-start-match" class="btn-start" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor"/></svg>
+          Iniciar Partida
+        </button>
+      </section>
+    </div>
+  </main>
+
+  <!-- Active Match View -->
+  <section id="arena-view" class="arena-view" hidden>
+    <div class="arena-layout">
+      <div class="board-column">
+        <div class="board-frame">
+          <div id="board-stage" class="board-stage" aria-label="Tabuleiro de Ludo"></div>
+        </div>
+        <p class="arena-footer-note">Dica: pressione <strong>Espaço</strong> para rolar o dado · Casas com estrela e escudos protegem contra capturas.</p>
+      </div>
+
+      <aside class="hud-rail">
+        <div id="dice-dock" class="dice-dock">
+          <button id="btn-roll-dice" class="dice-btn" type="button" aria-label="Rolar Dado"></button>
+          <div class="turn-info">
+            <div class="turn-kicker">
+              <span class="turn-dot" id="turn-dot"></span>
+              <span id="turn-mode-label">Clássico · Turno 1</span>
+            </div>
+            <div id="turn-name" class="turn-name">Rubi</div>
+            <div id="turn-prompt" class="turn-prompt">Toque no dado para jogar</div>
+          </div>
+        </div>
+
+        <div id="players-panel" class="players-panel"></div>
+
+        <div class="log-card">
+          <div class="log-header">
+            <h4>Registro da Partida</h4>
+            <span id="log-count" style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">0 lances</span>
+          </div>
+          <ul id="log-list" class="log-list"></ul>
+        </div>
+
+        <div class="quick-actions">
+          <button id="btn-rematch" class="btn-secondary" type="button">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            Reiniciar
+          </button>
+          <button id="btn-back-lobby" class="btn-secondary" type="button">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18" transform="rotate(45 12 12)"/></svg>
+            Configurar
+          </button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Victory Podium Modal -->
+  <div id="victory-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="victory-title" hidden>
+    <div class="modal-card">
+      <div class="modal-trophy" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg>
+      </div>
+      <h3 id="victory-title">Vitória Real!</h3>
+      <p id="victory-subtitle" class="modal-sub">Fim de partida na Royal Ludo Arena.</p>
+      <div id="podium-list" class="podium-list"></div>
+      <div class="modal-actions">
+        <button id="btn-victory-lobby" class="btn-secondary" type="button">Configurar</button>
+        <button id="btn-victory-rematch" class="btn-start" type="button" style="padding:10px 14px;font-size:14px;">Jogar Novamente</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

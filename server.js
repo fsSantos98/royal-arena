@@ -13,6 +13,8 @@ import { handleArenaApi } from './arena/arenaRouter.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORTAL_DIR = path.join(__dirname, 'portal');
 const ASSETS_DIR = path.join(__dirname, 'src', 'assets', 'images');
+const LUDO_PUBLIC_DIR = path.join(__dirname, 'ludo', 'public');
+const LUDO_ENGINE_DIR = path.join(__dirname, 'ludo', 'src', 'engine');
 
 const ASSET_MIME_TYPES = {
   '.jpg': 'image/jpeg',
@@ -21,7 +23,30 @@ const ASSET_MIME_TYPES = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
 };
+
+function serveSafeStatic(baseDir, relPath, res) {
+  const cleanRel = decodeURIComponent(relPath.split('?')[0]).replace(/^\/+/, '');
+  const resolvedBase = path.resolve(baseDir);
+  const filePath = path.resolve(resolvedBase, cleanRel || 'index.html');
+  if (
+    (filePath === resolvedBase || filePath.startsWith(resolvedBase + path.sep)) &&
+    fs.existsSync(filePath) &&
+    fs.statSync(filePath).isFile()
+  ) {
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': ASSET_MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    });
+    fs.createReadStream(filePath).pipe(res);
+    return true;
+  }
+  return false;
+}
 
 function getLanUrls(port) {
   const urls = [`http://localhost:${port}`];
@@ -78,6 +103,10 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
       res.writeHead(302, { Location: '/checkers/' });
       return res.end();
     }
+    if (rawUrl === '/ludo') {
+      res.writeHead(302, { Location: '/ludo/' });
+      return res.end();
+    }
 
     if (rawUrl.startsWith('/poker/')) {
       req.url = rawUrl.slice('/poker'.length) || '/';
@@ -92,6 +121,20 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
     if (rawUrl.startsWith('/checkers/')) {
       req.url = rawUrl.slice('/checkers'.length) || '/';
       return checkersServer.emit('request', req, res);
+    }
+
+    if (rawUrl.startsWith('/ludo/engine/')) {
+      const subPath = rawUrl.slice('/ludo/engine/'.length);
+      if (serveSafeStatic(LUDO_ENGINE_DIR, subPath, res)) return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not Found');
+    }
+
+    if (rawUrl.startsWith('/ludo/')) {
+      const subPath = rawUrl.slice('/ludo/'.length);
+      if (serveSafeStatic(LUDO_PUBLIC_DIR, subPath || 'index.html', res)) return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not Found');
     }
 
     const pwaFiles = {
@@ -136,12 +179,13 @@ export function startUnifiedServer(port = Number(process.env.PORT || 3000)) {
   server.listen(port, '0.0.0.0', () => {
     const urls = getLanUrls(port);
     console.log('===========================================================');
-    console.log('  ROYAL STRATEGY ARENA — Poker, Chess & Checkers (Node 24)');
+    console.log('  ROYAL STRATEGY ARENA — Poker, Chess, Checkers & Ludo (Node 24)');
     console.log('===========================================================');
     console.log(`Portal Hub   : ${urls[0]}/`);
     console.log(`Poker GTO    : ${urls[0]}/poker/`);
     console.log(`Chess GM     : ${urls[0]}/chess/`);
     console.log(`Checkers Pro : ${urls[0]}/checkers/`);
+    console.log(`Ludo Royal   : ${urls[0]}/ludo/`);
     if (urls.length > 1) {
       console.log(`LAN Access   : ${urls.slice(1).join(' | ')}`);
     }

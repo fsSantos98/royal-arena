@@ -1,0 +1,94 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createAppServer as createPokerServer } from './poker/src/server.js';
+import { createAppServer as createChessServer } from './chess/src/server.js';
+import { closeDb as closeChessDb } from './chess/src/server/db.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORTAL_DIR = path.join(__dirname, 'portal');
+
+function getLanUrls(port) {
+  const urls = [`http://localhost:${port}`];
+  const nets = os.networkInterfaces();
+  for (const ifaces of Object.values(nets)) {
+    for (const net of ifaces || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        urls.push(`http://${net.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
+
+export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
+  const pokerServer = createPokerServer();
+  const chessServer = createChessServer({ port });
+
+  const server = http.createServer((req, res) => {
+    const rawUrl = req.url || '/';
+
+    if (rawUrl === '/poker') {
+      res.writeHead(302, { Location: '/poker/' });
+      return res.end();
+    }
+    if (rawUrl === '/chess') {
+      res.writeHead(302, { Location: '/chess/' });
+      return res.end();
+    }
+
+    if (rawUrl.startsWith('/poker/')) {
+      req.url = rawUrl.slice('/poker'.length) || '/';
+      return pokerServer.emit('request', req, res);
+    }
+
+    if (rawUrl.startsWith('/chess/')) {
+      req.url = rawUrl.slice('/chess'.length) || '/';
+      return chessServer.emit('request', req, res);
+    }
+
+    if (rawUrl === '/' || rawUrl === '/index.html') {
+      const indexPath = path.join(PORTAL_DIR, 'index.html');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return fs.createReadStream(indexPath).pipe(res);
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+  });
+
+  return server;
+}
+
+export function startUnifiedServer(port = Number(process.env.PORT || 3000)) {
+  const server = createUnifiedServer(port);
+  server.listen(port, '0.0.0.0', () => {
+    const urls = getLanUrls(port);
+    console.log('====================================================');
+    console.log('  ROYAL STRATEGY ARENA — Poker & Chess (Node.js v24)');
+    console.log('====================================================');
+    console.log(`Portal Hub : ${urls[0]}/`);
+    console.log(`Poker GTO  : ${urls[0]}/poker/`);
+    console.log(`Chess GM   : ${urls[0]}/chess/`);
+    if (urls.length > 1) {
+      console.log(`LAN Access : ${urls.slice(1).join(' | ')}`);
+    }
+  });
+
+  const shutdown = () => {
+    server.close(() => {
+      closeChessDb();
+      process.exit(0);
+    });
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+
+  return server;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  startUnifiedServer();
+}

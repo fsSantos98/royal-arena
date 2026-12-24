@@ -1,0 +1,490 @@
+import { api, API_PREFIX } from './api.js';
+import { sound } from './sound.js';
+import { LobbyController, formatMoney } from './lobby.js';
+import { TableRenderer } from './table.js';
+import { ModalsController } from './modals.js';
+
+class PokerApp {
+  constructor() {
+    this.gameState = null;
+    this.coachVisible = true;
+    this.fastMode = false;
+    this.aiTimer = null;
+    this.isBusy = false;
+
+    // LAN Multiplayer state
+    this.lanSession = null; // { room, playerId, eventSource }
+
+    // Arena Preferences
+    this.feltTheme = localStorage.getItem('royal_gto_felt') || 'emerald';
+    this.deckStyle = localStorage.getItem('royal_gto_deck') || '4color';
+    this.displayInBB = localStorage.getItem('royal_gto_bb') === 'true';
+
+    this.tableRenderer = new TableRenderer();
+    this.tableRenderer.setDisplayInBB(this.displayInBB);
+
+    this.modals = new ModalsController({
+      showToast: (msg, type) => this.showToast(msg, type),
+    });
+
+    this.lobby = new LobbyController({
+      onGameStarted: (gameState, wallet) => this.enterTable(gameState, wallet),
+      onLanJoined: (room, playerId, gameState) => this.enterLanTable(room, playerId, gameState),
+      onOpenHistory: () => this.modals.openHistoryModal(),
+      onOpenRanges: () => this.modals.openRangesModal(),
+      showToast: (msg, type) => this.showToast(msg, type),
+    });
+
+    this._applyPreferences();
+    this._bindGlobalEvents();
+    this._syncSoundIcon();
+    this._bootstrap();
+  }
+
+  async _bootstrap() {
+    await this.lobby.loadWallet();
+    try {
+      const res = await api.getGameState();
+      if (res.gameState) {
+        this.enterTable(res.gameState);
+      } else {
+        this.showLobby();
+      }
+    } catch {
+      this.showLobby();
+    }
+  }
+
+  _applyPreferences() {
+    document.body.dataset.felt = this.feltTheme;
+    document.body.dataset.deck = this.deckStyle;
+
+    const feltSel = document.getElementById('select-felt-theme');
+    const deckSel = document.getElementById('select-deck-style');
+    const bbBtn = document.getElementById('btn-bb-toggle');
+    const bbLabel = document.getElementById('bb-toggle-label');
+
+    if (feltSel) feltSel.value = this.feltTheme;
+    if (deckSel) deckSel.value = this.deckStyle;
+    if (bbBtn) bbBtn.classList.toggle('active', this.displayInBB);
+    if (bbLabel) bbLabel.textContent = this.displayInBB ? 'BB' : '$';
+  }
+
+  _bindGlobalEvents() {
+    // Felt Theme
+    document.getElementById('select-felt-theme')?.addEventListener('change', (e) => {
+      this.feltTheme = e.target.value;
+      localStorage.setItem('royal_gto_felt', this.feltTheme);
+      this._applyPreferences();
+    });
+
+    // Deck Style
+    document.getElementById('select-deck-style')?.addEventListener('change', (e) => {
+      this.deckStyle = e.target.value;
+      localStorage.setItem('royal_gto_deck', this.deckStyle);
+      this._applyPreferences();
+    });
+
+    // $ <-> BB Toggle
+    document.getElementById('btn-bb-toggle')?.addEventListener('click', () => {
+      this.displayInBB = !this.displayInBB;
+      localStorage.setItem('royal_gto_bb', String(this.displayInBB));
+      this.tableRenderer.setDisplayInBB(this.displayInBB);
+      this._applyPreferences();
+      if (this.gameState) {
+        this._renderCurrentTable();
+      }
+    });
+
+    // Sound toggle
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      sound.toggleMute();
+      this._syncSoundIcon();
+    });
+
+    // Speed toggle
+    const speedBtn = document.getElementById('btn-speed');
+    speedBtn.addEventListener('click', () => {
+      this.fastMode = !this.fastMode;
+      document.getElementById('speed-label').textContent = this.fastMode ? '2x' : '1x';
+      speedBtn.classList.toggle('active', this.fastMode);
+    });
+
+    // Run It Twice toggle on table
+    document.getElementById('btn-rit-toggle')?.addEventListener('click', async () => {
+      if (!this.gameState || this.lanSession) return;
+      try {
+        const nextVal = !this.gameState.runItTwice;
+        const res = await api.setRunItTwice(nextVal);
+        if (res.gameState) this._updateState(res.gameState);
+        this.showToast(`Run It Twice ${res.runItTwice ? 'ativado' : 'desativado'}!`, 'info');
+      } catch (err) {
+        this.showToast(err.message, 'error');
+      }
+    });
+
+    // Coach HUD toggle
+    const coachBtn = document.getElementById('btn-coach-toggle');
+    coachBtn.addEventListener('click', () => {
+      this.coachVisible = !this.coachVisible;
+      coachBtn.classList.toggle('active', this.coachVisible);
+      if (this.gameState) {
+        this._renderCurrentTable();
+      }
+    });
+
+    document.getElementById('btn-close-coach').addEventListener('click', () => {
+      this.coachVisible = false;
+      coachBtn.classList.remove('active');
+      document.getElementById('coach-hud').hidden = true;
+    });
+
+    // Open GTO Ranges from Coach HUD
+    document.getElementById('btn-open-ranges-hud')?.addEventListener('click', () => {
+      const human = this.gameState?.players?.find((p) => p.isHuman);
+      this.modals.openRangesModal(human?.position || 'BTN');
+    });
+
+    // Open MTT Leaderboard Modal
+    document.getElementById('btn-mtt-leaderboard')?.addEventListener('click', () => {
+      if (this.gameState) {
+        this.modals.openMttModal(this.gameState);
+      }
+    });
+
+    // Rabbit Hunt
+    document.getElementById('btn-rabbit-hunt')?.addEventListener('click', async () => {
+      try {
+        const res = await api.rabbitHunt();
+        if (this.gameState) {
+          this.gameState.rabbitHunt = {
+            available: false,
+            revealedCards: res.revealedCards || [],
+          };
+          this._renderCurrentTable();
+        }
+        sound.playFlip();
+      } catch (err) {
+        this.showToast(err.message, 'error');
+      }
+    });
+
+    // Next Hand button
+    document.getElementById('btn-next-hand').addEventListener('click', () => {
+      this.handleNextHand();
+    });
+
+    // Cashout / Leave Table
+    document.getElementById('btn-cashout').addEventListener('click', () => {
+      this.handleCashout();
+    });
+
+    // Rebuy Modal
+    const rebuyModal = document.getElementById('rebuy-modal');
+    document.getElementById('btn-rebuy-open').addEventListener('click', () => {
+      rebuyModal.hidden = false;
+    });
+    document.getElementById('btn-close-rebuy').addEventListener('click', () => {
+      rebuyModal.hidden = true;
+    });
+    document.getElementById('btn-cancel-rebuy').addEventListener('click', () => {
+      rebuyModal.hidden = true;
+    });
+    document.getElementById('btn-confirm-rebuy').addEventListener('click', () => {
+      this.handleRebuy();
+    });
+
+    // Tournament Over Modal -> Return to Lobby
+    document.getElementById('btn-t-over-lobby').addEventListener('click', async () => {
+      document.getElementById('tournament-over-modal').hidden = true;
+      await this.handleCashout(true);
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (!this.gameState) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'f') {
+        const foldBtn = document.getElementById('btn-fold');
+        if (!foldBtn.disabled && !document.getElementById('action-panel').hidden) {
+          foldBtn.click();
+        }
+      } else if (key === 'c') {
+        const ccBtn = document.getElementById('btn-check-call');
+        if (!ccBtn.disabled && !document.getElementById('action-panel').hidden) {
+          ccBtn.click();
+        }
+      } else if (key === 'r') {
+        const raiseBtn = document.getElementById('btn-bet-raise');
+        if (!raiseBtn.disabled && !document.getElementById('action-panel').hidden) {
+          raiseBtn.click();
+        }
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        const nextPanel = document.getElementById('next-hand-panel');
+        if (!nextPanel.hidden) {
+          e.preventDefault();
+          this.handleNextHand();
+        }
+      }
+    });
+  }
+
+  _syncSoundIcon() {
+    document.getElementById('sound-icon').textContent = sound.isMuted() ? '🔇' : '🔊';
+  }
+
+  showLobby() {
+    this._clearAiTimer();
+    this._closeLanStream();
+    this.gameState = null;
+
+    document.getElementById('lobby-view').hidden = false;
+    document.getElementById('table-view').hidden = true;
+
+    document.getElementById('table-top-info').hidden = true;
+    document.getElementById('lan-room-badge').hidden = true;
+    document.getElementById('btn-rit-toggle').hidden = true;
+    document.getElementById('btn-speed').hidden = true;
+    document.getElementById('btn-coach-toggle').hidden = true;
+    document.getElementById('btn-rebuy-open').hidden = true;
+    document.getElementById('btn-cashout').hidden = true;
+
+    this.lobby.loadWallet();
+  }
+
+  enterTable(gameState, wallet) {
+    this._clearAiTimer();
+    this._closeLanStream();
+    this.gameState = gameState;
+    this.coachVisible = Boolean(gameState.coachEnabled);
+
+    if (wallet) {
+      this.lobby.renderWallet(wallet);
+    }
+
+    document.getElementById('lobby-view').hidden = true;
+    document.getElementById('table-view').hidden = false;
+    document.getElementById('table-top-info').hidden = false;
+    document.getElementById('lan-room-badge').hidden = true;
+    document.getElementById('btn-speed').hidden = false;
+    document.getElementById('btn-cashout').hidden = false;
+
+    const coachBtn = document.getElementById('btn-coach-toggle');
+    coachBtn.hidden = !gameState.coachEnabled;
+    coachBtn.classList.toggle('active', this.coachVisible);
+
+    this.tableRenderer.resetHandTracking();
+    this._updateState(gameState);
+  }
+
+  enterLanTable(room, playerId, gameState) {
+    this._clearAiTimer();
+    this._closeLanStream();
+
+    this.gameState = gameState;
+    this.coachVisible = false;
+
+    const es = new EventSource(`${API_PREFIX}/api/rooms/${encodeURIComponent(room.id)}/events?playerId=${encodeURIComponent(playerId)}`);
+    es.addEventListener('state', (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data.gameState) {
+          this._updateState(data.gameState);
+        }
+      } catch {
+        // Ignore parse error
+      }
+    });
+    es.addEventListener('room_update', (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data.room && this.lanSession) {
+          this.lanSession.room = data.room;
+        }
+      } catch {
+        // Ignore parse error
+      }
+    });
+    es.onerror = () => {
+      // EventSource automatically retries
+    };
+
+    this.lanSession = { room, playerId, eventSource: es };
+
+    document.getElementById('lobby-view').hidden = true;
+    document.getElementById('table-view').hidden = false;
+    document.getElementById('table-top-info').hidden = false;
+    document.getElementById('lan-room-badge').hidden = false;
+    document.getElementById('lan-room-label').textContent = `LAN: ${room.code}`;
+    document.getElementById('btn-speed').hidden = true;
+    document.getElementById('btn-coach-toggle').hidden = true;
+    document.getElementById('btn-rit-toggle').hidden = true;
+    document.getElementById('btn-cashout').hidden = false;
+
+    this.tableRenderer.resetHandTracking();
+    this._updateState(gameState);
+  }
+
+  _closeLanStream() {
+    if (this.lanSession?.eventSource) {
+      this.lanSession.eventSource.close();
+    }
+    this.lanSession = null;
+  }
+
+  _renderCurrentTable() {
+    if (!this.gameState) return;
+    this.tableRenderer.render(this.gameState, {
+      coachVisible: this.coachVisible,
+      lanPlayerId: this.lanSession?.playerId || null,
+      onAction: (action, amount) => this.handleHumanAction(action, amount),
+    });
+  }
+
+  _updateState(newState) {
+    this.gameState = newState;
+    this._renderCurrentTable();
+
+    if (newState.phase === 'TOURNAMENT_OVER') {
+      this._clearAiTimer();
+      this._showTournamentOverModal(newState);
+      return;
+    }
+
+    if (!this.lanSession && (newState.pendingAiTurn || newState.pendingStreetAdvance)) {
+      this._scheduleAiStep();
+    }
+  }
+
+  _scheduleAiStep() {
+    this._clearAiTimer();
+    const delay = this.fastMode ? 280 : 550;
+    this.aiTimer = setTimeout(async () => {
+      try {
+        const res = await api.aiStep();
+        if (res.gameState) {
+          this._updateState(res.gameState);
+        }
+      } catch (err) {
+        this.showToast(err.message, 'error');
+      }
+    }, delay);
+  }
+
+  _clearAiTimer() {
+    if (this.aiTimer) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+  }
+
+  async handleHumanAction(action, amount) {
+    if (this.isBusy) return;
+    this.isBusy = true;
+    try {
+      const res = this.lanSession
+        ? await api.roomAction(this.lanSession.room.id, this.lanSession.playerId, action, amount)
+        : await api.sendAction(action, amount);
+      if (res.gameState) {
+        this._updateState(res.gameState);
+      }
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    } finally {
+      this.isBusy = false;
+    }
+  }
+
+  async handleNextHand() {
+    if (this.isBusy) return;
+    this.isBusy = true;
+    try {
+      const res = this.lanSession
+        ? await api.roomNextHand(this.lanSession.room.id, this.lanSession.playerId)
+        : await api.nextHand();
+      if (res.gameState) {
+        this._updateState(res.gameState);
+      }
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    } finally {
+      this.isBusy = false;
+    }
+  }
+
+  async handleRebuy() {
+    const amount = Number(document.getElementById('rebuy-amount').value);
+    if (!amount || amount <= 0) {
+      this.showToast('Informe um valor válido para o rebuy.', 'error');
+      return;
+    }
+
+    try {
+      const res = await api.rebuy(amount);
+      document.getElementById('rebuy-modal').hidden = true;
+      if (res.wallet) this.lobby.renderWallet(res.wallet);
+      if (res.gameState) this._updateState(res.gameState);
+      this.showToast(`Rebuy de ${formatMoney(amount)} realizado!`, 'success');
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
+  }
+
+  async handleCashout(silent = false) {
+    this._clearAiTimer();
+    try {
+      if (this.lanSession) {
+        await api.leaveRoom(this.lanSession.room.id, this.lanSession.playerId);
+        this.showLobby();
+        return;
+      }
+
+      const res = await api.cashout();
+      if (res.wallet) this.lobby.renderWallet(res.wallet);
+      if (!silent && res.cashedOutAmount > 0) {
+        this.showToast(`Cash-out de ${formatMoney(res.cashedOutAmount)} creditado na carteira!`, 'success');
+      }
+      this.showLobby();
+    } catch (err) {
+      this.showToast(err.message, 'error');
+    }
+  }
+
+  _showTournamentOverModal(state) {
+    const t = state.tournament || {};
+    const pos = t.humanFinishPosition || '-';
+    const prize = Number(t.humanPrizeWon || 0);
+
+    document.getElementById('t-over-title').textContent =
+      pos === 1 ? '🏆 Campeão do Torneio!' : 'Torneio Finalizado';
+    document.getElementById('t-over-rank').textContent = `${pos}º Lugar`;
+    document.getElementById('t-over-prize').textContent =
+      prize > 0 ? `Prêmio: ${formatMoney(prize)}` : 'Sem premiação desta vez';
+    document.getElementById('t-over-desc').textContent =
+      prize > 0
+        ? 'A premiação foi creditada automaticamente na sua carteira.'
+        : 'Continue praticando com o Coach GTO para melhorar seus resultados!';
+
+    document.getElementById('tournament-over-modal').hidden = false;
+    this.lobby.loadWallet();
+  }
+
+  showToast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+
+    setTimeout(() => {
+      toast.remove();
+    }, 3600);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new PokerApp();
+});

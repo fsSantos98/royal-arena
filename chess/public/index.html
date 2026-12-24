@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-board-theme="cyber">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Royal Chess Arena — Esports Chess & Coach IA</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+</head>
+<body>
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <div id="brand-home" class="brand" title="Voltar ao Lobby">
+      <div class="brand-icon">♛</div>
+      <div class="brand-text">
+        <h1>Royal Chess Arena</h1>
+        <span>Esports & Coach IA</span>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="Modos de Jogo">
+      <button class="nav-tab active" data-nav="duel" type="button">⚔️ Duelo / Coach</button>
+      <button class="nav-tab" data-nav="openings" type="button">📖 Aberturas</button>
+      <button class="nav-tab" data-nav="puzzles" type="button">🧩 Puzzles</button>
+      <button class="nav-tab" data-nav="tournaments" type="button">🏆 Torneios</button>
+      <button class="nav-tab" data-nav="history" type="button">📜 Histórico</button>
+      <button class="nav-tab" data-nav="lan" type="button">🌐 LAN</button>
+    </nav>
+
+    <div class="topbar-right">
+      <div class="profile-pill" title="Perfil da Arena">
+        <span id="top-username" style="font-weight:800;font-size:12px;">Player</span>
+        <span id="top-elo" class="pill-stat pill-elo">1200 ELO</span>
+        <span id="top-coins" class="pill-stat pill-coins">1000 🪙</span>
+        <span id="top-lvl" class="pill-stat pill-lvl">Nv 1</span>
+      </div>
+
+      <select id="board-theme-select" class="select-styled" title="Tema do Tabuleiro" aria-label="Tema do Tabuleiro">
+        <option value="cyber">⚡ Cyber Neon</option>
+        <option value="wood">🪵 Madeira Nobre</option>
+        <option value="emerald">💎 Esmeralda</option>
+        <option value="slate">🩶 Slate Pro</option>
+      </select>
+
+      <button id="btn-sound-mute" class="icon-btn active" type="button" title="Ativar/Mutar Som (M)">
+        🔊 Som
+      </button>
+    </div>
+  </header>
+
+  <main class="main-wrapper">
+    <!-- LOBBY VIEW -->
+    <section id="lobby-view" class="lobby-grid">
+      <aside id="profile-card-container"></aside>
+      <div id="lobby-tab-content"></div>
+    </section>
+
+    <!-- ARENA VIEW -->
+    <section id="arena-view" class="hidden">
+      <div class="arena-layout">
+        <!-- Vertical Evaluation Bar -->
+        <div class="eval-bar-container" title="Avaliação da Engine (Brancas vs Pretas)">
+          <span id="eval-text-top" class="eval-bar-text top"></span>
+          <div id="eval-bar-white" class="eval-bar-white" style="height: 50%;"></div>
+          <span id="eval-text-bottom" class="eval-bar-text bottom">0.0</span>
+        </div>
+
+        <!-- Center Board Column -->
+        <div class="board-column">
+          <!-- LAN Room Banner -->
+          <div id="lan-room-banner" class="hidden glass-panel-neon" style="padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <div style="font-size:11px;color:var(--text-secondary);text-transform:uppercase;font-weight:700;">Sala Multiplayer LAN</div>
+              <div id="lan-banner-status" style="font-size:12px;color:var(--emerald);font-weight:600;">Conectado</div>
+            </div>
+            <div id="lan-banner-code" class="room-code-big">------</div>
+          </div>
+
+          <div id="player-bar-top" class="player-bar"></div>
+
+          <div class="board-frame">
+            <div id="chessboard-container" class="board-wrapper"></div>
+          </div>
+
+          <div id="player-bar-bottom" class="player-bar"></div>
+
+          <!-- Board Action Toolbar -->
+          <div class="board-toolbar">
+            <div class="toolbar-group">
+              <button id="btn-back-lobby" class="btn btn-ghost btn-sm" type="button">🏠 Lobby</button>
+              <button id="btn-flip-board" class="btn btn-ghost btn-sm" type="button" title="Inverter Tabuleiro (F)">🔄 Inverter</button>
+              <button id="btn-hint" class="btn btn-primary btn-sm hidden" type="button" title="Dica do Coach (H)">💡 Dica</button>
+              <button id="btn-toggle-coach-arena" class="btn btn-ghost btn-sm hidden" type="button">🧠 Coach</button>
+            </div>
+            <div class="toolbar-group">
+              <button id="btn-reset-opening" class="btn btn-purple btn-sm hidden" type="button">↺ Reiniciar Linha</button>
+              <button id="btn-next-puzzle" class="btn btn-purple btn-sm hidden" type="button">⚡ Próximo Puzzle</button>
+              <button id="btn-lan-rematch" class="btn btn-primary btn-sm hidden" type="button">🔄 Revanche LAN</button>
+              <button id="btn-draw-offer" class="btn btn-ghost btn-sm hidden" type="button">🤝 Empate</button>
+              <button id="btn-resign" class="btn btn-danger btn-sm hidden" type="button">🏳️ Desistir</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right HUD Sidebar -->
+        <aside class="arena-sidebar">
+          <div id="opening-badge-box" class="opening-badge hidden"></div>
+
+          <div id="coach-hud-card" class="glass-panel coach-card"></div>
+
+          <div class="glass-panel moves-card">
+            <div class="section-header" style="margin-bottom:4px;">
+              <h3 style="font-size:14px;font-weight:800;">📋 Lances da Partida (SAN)</h3>
+              <button id="btn-copy-pgn" class="btn btn-ghost btn-sm" type="button" style="padding:4px 8px;font-size:11px;">📋 PGN</button>
+            </div>
+            <div id="moves-list-scroll" class="moves-scroll"></div>
+            <div class="replay-controls">
+              <button id="btn-rep-start" class="icon-btn" type="button" title="Início">|&lt;</button>
+              <button id="btn-rep-prev" class="icon-btn" type="button" title="Anterior (←)">&lt;</button>
+              <button id="btn-rep-next" class="icon-btn" type="button" title="Próximo (→)">&gt;</button>
+              <button id="btn-rep-end" class="icon-btn" type="button" title="Lance Atual">&gt;|</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

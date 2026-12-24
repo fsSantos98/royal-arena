@@ -1,0 +1,22 @@
+{
+  "name": "texas-holdem-gto-trainer",
+  "version": "1.0.0",
+  "description": "Texas Hold'em No-Limit local poker game with Grandmaster GTO AI, GTO Coach trainer, Cash Game, Sit & Go / MTT Tournaments, and local bankroll persistence.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "keywords": [
+    "poker",
+    "texas-holdem",
+    "gto",
+    "ai",
+    "trainer"
+  ],
+  "license": "MIT"
+}

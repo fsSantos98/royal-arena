@@ -1,0 +1,25 @@
+{
+  "name": "royal-chess-arena",
+  "version": "1.0.0",
+  "description": "Royal Chess Arena — Xadrez FIDE completo em Node.js v24 (zero dependências) com IA Grandmaster, Coach em tempo real, Treino de Aberturas/Puzzles, Torneios e Multiplayer LAN.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "chess",
+    "fide",
+    "ai",
+    "minimax",
+    "alpha-beta",
+    "coach",
+    "sqlite",
+    "sse",
+    "nodejs"
+  ],
+  "license": "MIT"
+}

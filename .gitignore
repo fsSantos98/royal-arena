@@ -1,0 +1,9 @@
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+*.log
+poker/data/*.json
+chess/data/*.json
+.DS_Store
+Thumbs.db

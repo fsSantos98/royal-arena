@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ROYAL GTO — Poker Esports Arena &amp; GTO Trainer</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/animations.css" />
+</head>
+<body data-felt="emerald" data-deck="4color">
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-suit">♠</span>
+        <div class="brand-text">
+          <h1>ROYAL GTO <span class="brand-tag">ARENA</span></h1>
+          <span class="brand-sub">Esports Poker &amp; GTO Trainer</span>
+        </div>
+      </div>
+
+      <div class="top-bar-center" id="table-top-info" hidden>
+        <div class="session-pill" id="session-pill">Cash Game</div>
+        <div class="lan-room-badge" id="lan-room-badge" hidden>
+          <span class="pulse-dot"></span>
+          <span id="lan-room-label">LAN: PKR-000</span>
+        </div>
+        <div class="tournament-banner" id="tournament-banner" hidden>
+          <span class="t-badge" id="t-level">Nível 1 (10/20)</span>
+          <span class="t-meta" id="t-next">Próx: 8m / 120s</span>
+          <span class="t-meta" id="t-players">6/6 vivos</span>
+          <span class="t-prize" id="t-prize">Prêmio: $300</span>
+          <span class="t-alert-badge badge-bubble" id="t-bubble-badge" hidden>BUBBLE</span>
+          <span class="t-alert-badge badge-ft" id="t-ft-badge" hidden>FINAL TABLE</span>
+          <button type="button" class="btn-mini-neon" id="btn-mtt-leaderboard" title="Ver Leaderboard MTT">
+            📊 Ranking
+          </button>
+        </div>
+      </div>
+
+      <div class="top-bar-actions">
+        <div class="wallet-pill" id="header-wallet-pill" title="Saldo da Carteira">
+          <span class="wallet-label">BANKROLL</span>
+          <span class="wallet-amount" id="header-balance">$1,000.00</span>
+        </div>
+
+        <!-- Arena Personalization -->
+        <div class="arena-prefs" title="Personalização da Mesa">
+          <select id="select-felt-theme" class="pref-select" aria-label="Cor do Feltro" title="Cor do Feltro">
+            <option value="emerald">Feltro: Esmeralda Cyber</option>
+            <option value="royal">Feltro: Azul Royal Neon</option>
+            <option value="crimson">Feltro: Carmesim Elite</option>
+          </select>
+          <select id="select-deck-style" class="pref-select" aria-label="Estilo do Baralho" title="Estilo do Baralho">
+            <option value="4color">Baralho: 4 Cores Pro</option>
+            <option value="2color">Baralho: 2 Cores Clássico</option>
+          </select>
+          <button type="button" class="icon-btn pref-bb-btn" id="btn-bb-toggle" title="Alternar valores entre $ e Big Blinds (BB)">
+            <span id="bb-toggle-label">$</span>
+          </button>
+        </div>
+
+        <button class="icon-btn" id="btn-rit-toggle" title="Alternar Run It Twice nesta mesa" hidden>
+          <span>⚡ RIT</span>
+        </button>
+
+        <button class="icon-btn" id="btn-speed" title="Velocidade das IAs (Normal / Rápida)" hidden>
+          <span id="speed-label">1x</span>
+        </button>
+
+        <button class="icon-btn" id="btn-coach-toggle" title="Mostrar/Ocultar Coach GTO" hidden>
+          <span>🎓 Coach</span>
+        </button>
+
+        <button class="icon-btn" id="btn-sound" title="Ativar/Desativar Som">
+          <span id="sound-icon">🔊</span>
+        </button>
+
+        <button class="btn btn-outline btn-sm" id="btn-rebuy-open" hidden>
+          + Rebuy
+        </button>
+
+        <button class="btn btn-danger btn-sm" id="btn-cashout" hidden>
+          Sair / Cash-Out
+        </button>
+      </div>
+    </header>
+
+    <!-- LOBBY VIEW -->
+    <main id="lobby-view" class="lobby-view">
+      <!-- Stats, Wallet & Bankroll Chart Hero -->
+      <section class="lobby-hero">
+        <div class="hero-grid">
+          <div class="hero-card wallet-hero-card">
+            <div class="hero-card-header">
+              <div>
+                <span class="eyebrow">Sua Carteira Local</span>
+                <h2 class="hero-balance" id="lobby-balance">$1,000.00</h2>
+              </div>
+              <div class="topup-group">
+                <button class="btn btn-gold btn-sm topup-btn" data-amount="500">+ $500</button>
+                <button class="btn btn-gold btn-sm topup-btn" data-amount="1000">+ $1,000</button>
+                <button class="btn btn-outline btn-sm topup-btn" data-amount="5000">+ $5,000</button>
+              </div>
+            </div>
+
+            <div class="stats-grid" id="lobby-stats">
+              <div class="stat-box">
+                <span class="stat-label">Lucro Líquido</span>
+                <strong class="stat-val" id="stat-net-profit">$0.00</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Mãos Jogadas</span>
+                <strong class="stat-val" id="stat-hands">0</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Total Ganho</span>
+                <strong class="stat-val" id="stat-won">$0.00</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Torneios (ITM)</span>
+                <strong class="stat-val" id="stat-tournaments">0 (0)</strong>
+              </div>
+            </div>
+
+            <div class="hero-tools-row">
+              <button type="button" class="btn btn-neon-cyan btn-sm" id="btn-open-history">
+                📜 Histórico &amp; Replay de Mãos
+              </button>
+              <button type="button" class="btn btn-neon-purple btn-sm" id="btn-open-ranges-lobby">
+                📐 Matriz de Ranges GTO 13×13
+              </button>
+            </div>
+          </div>
+
+          <!-- Bankroll Evolution Chart -->
+          <div class="hero-card chart-hero-card">
+            <div class="chart-header">
+              <div>
+                <span class="eyebrow">Evolução do Bankroll</span>
+                <h3 class="chart-title">Curva de Desempenho</h3>
+              </div>
+              <span class="chart-delta-pill" id="chart-delta-pill">--</span>
+            </div>
+            <div class="chart-canvas-wrap">
+              <canvas id="bankroll-chart" width="460" height="175"></canvas>
+              <div class="chart-tooltip" id="chart-tooltip" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Mode Selector Tabs -->
+      <section class="lobby-modes">
+        <div class="mode-tabs" role="tablist">
+          <button class="mode-tab active" data-tab="cash" role="tab" aria-selected="true">
+            💵 Cash Game
+          </button>
+          <button class="mode-tab" data-tab="tournament" role="tab" aria-selected="false">
+            🏆 Torneios SNG &amp; MTT
+          </button>
+          <button class="mode-tab" data-tab="training" role="tab" aria-selected="false">
+            🎓 Modo Treino GTO
+          </button>
+          <button class="mode-tab" data-tab="spot" role="tab" aria-selected="false">
+            🎯 Spot Trainer
+          </button>
+          <button class="mode-tab" data-tab="lan" role="tab" aria-selected="false">
+            🌐 Multiplayer LAN
+          </button>
+        </div>
+
+        <!-- CASH GAME PANEL -->
+        <div class="mode-panel active" id="panel-cash">
+          <div class="panel-grid">
+            <div class="config-block">
+              <h3>1. Escolha o Limite (Stakes)</h3>
+              <div class="stake-cards" id="cash-stakes">
+                <label class="select-card selected">
+                  <input type="radio" name="stakeId" value="MICRO" checked />
+                  <span class="card-title">Micro Stakes</span>
+                  <span class="card-blinds">$0.50 / $1.00</span>
+                  <span class="card-meta">Buy-in: $20 – $100</span>
+                </label>
+                <label class="select-card">
+                  <input type="radio" name="stakeId" value="LOW" />
+                  <span class="card-title">Low Stakes</span>
+                  <span class="card-blinds">$2.00 / $5.00</span>
+                  <span class="card-meta">Buy-in: $100 – $500</span>
+                </label>
+                <label class="select-card">
+                  <input type="radio" name="stakeId" value="HIGH" />
+                  <span class="card-title">High Stakes</span>
+                  <span class="card-blinds">$10.00 / $25.00</span>
+                  <span class="card-meta">Buy-in: $500 – $2,500</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="config-block">
+              <h3>2. Configurações da Mesa</h3>
+              <div class="form-row">
+                <label for="cash-table-size">Formato da Mesa</label>
+                <select id="cash-table-size" class="form-control">
+                  <option value="6MAX">6-Max (6 Jogadores)</option>
+                  <option value="HEADS_UP">Heads-Up (2 Jogadores)</option>
+                </select>
+              </div>
+
+              <div class="form-row">
+                <label for="cash-buyin-range">
+                  Buy-in Inicial: <strong id="cash-buyin-display">$100.00</strong>
+                </label>
+                <div class="slider-pair">
+                  <input type="range" id="cash-buyin-range" min="20" max="100" step="5" value="100" />
+                  <input type="number" id="cash-buyin-input" class="form-control num-input" min="20" max="100" step="5" value="100" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="cash-opponent">Perfil dos Oponentes</label>
+                <select id="cash-opponent" class="form-control">
+                  <option value="MIXED">Mesa Mista (GTO, TAG, LAG, Nit, Station)</option>
+                  <option value="GRANDMASTER_GTO">Apenas Grandmaster GTO</option>
+                  <option value="TAG">Tight-Aggressive (TAG)</option>
+                  <option value="LAG">Loose-Aggressive (LAG)</option>
+                  <option value="NIT">Ultra-Tight (NIT)</option>
+                  <option value="CALLING_STATION">Calling Station</option>
+                </select>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="cash-coach" checked />
+                <span>Ativar Coach GTO HUD em tempo real</span>
+              </label>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="cash-run-it-twice" />
+                <span>⚡ Ativar Run It Twice (dividir pote em 2 boards no All-In)</span>
+              </label>
+
+              <button class="btn btn-primary btn-lg btn-block" id="btn-start-cash">
+                Sentar na Mesa de Cash Game
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TOURNAMENT PANEL -->
+        <div class="mode-panel" id="panel-tournament">
+          <div class="panel-grid">
+            <div class="config-block">
+              <h3>1. Formato do Torneio</h3>
+              <div class="stake-cards" id="tournament-formats">
+                <label class="select-card selected">
+                  <input type="radio" name="tournamentType" value="SNG_6MAX" checked />
+                  <span class="card-title">Sit &amp; Go 6-Max</span>
+                  <span class="card-blinds">6 Jogadores</span>
+                  <span class="card-meta">Premiação: 1º (65%) • 2º (35%)</span>
+                </label>
+                <label class="select-card">
+                  <input type="radio" name="tournamentType" value="MTT_18" />
+                  <span class="card-title">MTT Turbo 18</span>
+                  <span class="card-blinds">18 Jogadores</span>
+                  <span class="card-meta">Premiação: 1º (50%) • 2º (30%) • 3º (20%)</span>
+                </label>
+              </div>
+              <p class="hint-text">
+                Stack inicial de <strong>1.500 fichas</strong> (150 BB). Blinds sobem a cada 8 mãos ou 2 minutos. Inclui Leaderboard MTT, Bubble &amp; Final Table.
+              </p>
+            </div>
+
+            <div class="config-block">
+              <h3>2. Buy-in &amp; Opções</h3>
+              <div class="form-row">
+                <label>Valor do Buy-in</label>
+                <div class="buyin-pills" id="tournament-buyins">
+                  <button type="button" class="pill-btn" data-buyin="10">$10</button>
+                  <button type="button" class="pill-btn active" data-buyin="50">$50</button>
+                  <button type="button" class="pill-btn" data-buyin="200">$200</button>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="tournament-opponent">Nível dos Oponentes</label>
+                <select id="tournament-opponent" class="form-control">
+                  <option value="MIXED">Campo Misto (Realista)</option>
+                  <option value="GRANDMASTER_GTO">High Roller (Grandmaster GTO)</option>
+                  <option value="TAG">Regulares (TAG)</option>
+                  <option value="LAG">Agressivos (LAG)</option>
+                </select>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="tournament-coach" />
+                <span>Ativar Coach GTO HUD durante o torneio</span>
+              </label>
+
+              <button class="btn btn-gold btn-lg btn-block" id="btn-start-tournament">
+                Inscrever-se no Torneio ($50)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TRAINING PANEL -->
+        <div class="mode-panel" id="panel-training">
+          <div class="panel-grid">
+            <div class="config-block">
+              <h3>Duelo &amp; Treino GTO</h3>
+              <p class="hint-text">
+                Pratique sem arriscar seu bankroll real. Você começa com <strong>100 BB virtuais</strong> e recebe análise Monte Carlo de equidade, pot odds, EV e nota estratégica após cada decisão.
+              </p>
+              <div class="training-features">
+                <div class="feature-item">⚡ Simulação Monte Carlo em tempo real</div>
+                <div class="feature-item">🎯 Recomendações de sizing e frequência GTO</div>
+                <div class="feature-item">📊 Avaliação pós-jogada: OPTIMAL / MISTAKE / BLUNDER</div>
+                <div class="feature-item">🐇 Rabbit Hunt disponível após Fold</div>
+              </div>
+            </div>
+
+            <div class="config-block">
+              <h3>Configurar Sessão de Treino</h3>
+              <div class="form-row">
+                <label for="training-table-size">Formato</label>
+                <select id="training-table-size" class="form-control">
+                  <option value="HEADS_UP">Heads-Up vs Grandmaster GTO (1v1)</option>
+                  <option value="6MAX">Mesa 6-Max Completa</option>
+                </select>
+              </div>
+
+              <div class="form-row">
+                <label for="training-opponent">Oponente Principal</label>
+                <select id="training-opponent" class="form-control">
+                  <option value="GRANDMASTER_GTO">Grandmaster GTO (Mais forte)</option>
+                  <option value="MIXED">Mesa Mista</option>
+                  <option value="LAG">Loose-Aggressive (LAG)</option>
+                  <option value="TAG">Tight-Aggressive (TAG)</option>
+                </select>
+              </div>
+
+              <button class="btn btn-primary btn-lg btn-block" id="btn-start-training">
+                Iniciar Treino GTO Gratuito
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SPOT TRAINER PANEL -->
+        <div class="mode-panel" id="panel-spot">
+          <div class="spot-header-row">
+            <div>
+              <h3>Spot Trainer — Prática Deliberada GTO</h3>
+              <p class="hint-text">Escolha um cenário tático específico e treine decisões de alto impacto sem risco ao bankroll.</p>
+            </div>
+          </div>
+          <div class="spot-cards-grid" id="spot-cards">
+            <div class="spot-card" data-spot="SHORT_STACK_15BB">
+              <div class="spot-badge">15 BB NASH</div>
+              <h4>Short Stack 15 BB</h4>
+              <p>Push / Fold e 3-Bet Shove no BTN ou SB em torneios.</p>
+              <button type="button" class="btn btn-neon-cyan btn-sm btn-start-spot" data-spot="SHORT_STACK_15BB">
+                Treinar Spot
+              </button>
+            </div>
+            <div class="spot-card" data-spot="BB_VS_BTN_SRP">
+              <div class="spot-badge">FLOP SRP</div>
+              <h4>BB vs BTN (Single-Raised Pot)</h4>
+              <p>Defesa de Big Blind enfrentando C-Bet do Botão no Flop.</p>
+              <button type="button" class="btn btn-neon-cyan btn-sm btn-start-spot" data-spot="BB_VS_BTN_SRP">
+                Treinar Spot
+              </button>
+            </div>
+            <div class="spot-card" data-spot="CBET_WET_BOARD">
+              <div class="spot-badge">WET BOARD</div>
+              <h4>C-Bet em Board Molhado</h4>
+              <p>Agressor pré-flop em posição decidindo entre C-Bet e Check-Back.</p>
+              <button type="button" class="btn btn-neon-cyan btn-sm btn-start-spot" data-spot="CBET_WET_BOARD">
+                Treinar Spot
+              </button>
+            </div>
+            <div class="spot-card" data-spot="FACING_3BET">
+              <div class="spot-badge">3-BET POT</div>
+              <h4>Enfrentando 3-Bet (Facing 3-Bet)</h4>
+              <p>Você abriu de CO/BTN e tomou 3-Bet. 4-Bet, Call ou Fold?</p>
+              <button type="button" class="btn btn-neon-cyan btn-sm btn-start-spot" data-spot="FACING_3BET">
+                Treinar Spot
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MULTIPLAYER LAN PANEL -->
+        <div class="mode-panel" id="panel-lan">
+          <div class="lan-network-banner">
+            <div class="lan-ip-info">
+              <span class="eyebrow">Sua Rede Local (Wi-Fi / LAN)</span>
+              <div class="lan-url-row">
+                <code id="lan-primary-url">Detectando IP local...</code>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-copy-lan-url">📋 Copiar Link</button>
+              </div>
+              <span class="hint-text">Compartilhe este endereço com amigos na mesma rede para jogarem juntos em tempo real!</span>
+            </div>
+            <button type="button" class="btn btn-neon-cyan btn-sm" id="btn-refresh-rooms">🔄 Atualizar Salas</button>
+          </div>
+
+          <div class="panel-grid">
+            <div class="config-block">
+              <h3>Criar Nova Sala LAN</h3>
+              <div class="form-row">
+                <label for="lan-room-name">Nome da Sala</label>
+                <input type="text" id="lan-room-name" class="form-control" value="Arena dos Amigos" maxlength="32" />
+              </div>
+              <div class="form-row">
+                <label for="lan-host-name">Seu Nickname</label>
+                <input type="text" id="lan-host-name" class="form-control" value="Host" maxlength="20" />
+              </div>
+              <div class="form-row-2col">
+                <div class="form-row">
+                  <label for="lan-stake">Stakes</label>
+                  <select id="lan-stake" class="form-control">
+                    <option value="MICRO">Micro ($0.50/$1)</option>
+                    <option value="LOW" selected>Low ($2/$5)</option>
+                    <option value="HIGH">High ($10/$25)</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="lan-table-size">Assentos</label>
+                  <select id="lan-table-size" class="form-control">
+                    <option value="6MAX">6-Max</option>
+                    <option value="HEADS_UP">Heads-Up</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row">
+                <label for="lan-host-buyin">Buy-in Inicial ($)</label>
+                <input type="number" id="lan-host-buyin" class="form-control" value="250" min="20" max="2500" step="10" />
+              </div>
+              <label class="checkbox-row">
+                <input type="checkbox" id="lan-fill-ai" checked />
+                <span>Preencher assentos vazios com IAs</span>
+              </label>
+              <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-create-room">
+                Criar Sala &amp; Conectar
+              </button>
+            </div>
+
+            <div class="config-block">
+              <h3>Salas Ativas na Rede</h3>
+              <div class="lan-join-code-row">
+                <input type="text" id="lan-join-name" class="form-control" placeholder="Seu Nickname" value="Jogador" maxlength="20" />
+                <input type="text" id="lan-join-code" class="form-control" placeholder="Código (ex: PKR-123)" maxlength="12" />
+                <button type="button" class="btn btn-gold btn-sm" id="btn-join-by-code">Entrar</button>
+              </div>
+              <div class="lan-rooms-list" id="lan-rooms-list">
+                <div class="empty-cell">Carregando salas LAN...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Transaction History -->
+      <section class="lobby-history">
+        <div class="history-card">
+          <div class="history-header">
+            <h3>Histórico da Carteira</h3>
+            <span class="history-sub">Últimas movimentações locais</span>
+          </div>
+          <div class="table-responsive">
+            <table class="tx-table">
+              <thead>
+                <tr>
+                  <th>Data/Hora</th>
+                  <th>Tipo</th>
+                  <th>Descrição</th>
+                  <th class="text-right">Valor</th>
+                  <th class="text-right">Saldo Após</th>
+                </tr>
+              </thead>
+              <tbody id="tx-table-body">
+                <tr>
+                  <td colspan="5" class="empty-cell">Carregando histórico...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- POKER TABLE VIEW -->
+    <main id="table-view" class="table-view" hidden>
+      <div class="table-workspace">
+        <!-- Center Poker Arena -->
+        <section class="table-arena">
+          <div class="poker-table" id="poker-table" data-size="6MAX">
+            <!-- Felt Rim & Surface -->
+            <div class="table-rail">
+              <div class="table-felt">
+                <div class="felt-watermark">
+                  <span class="wm-title">ROYAL GTO</span>
+                  <span class="wm-blinds" id="felt-blinds">Blinds $2 / $5</span>
+                  <span class="wm-rit-badge" id="felt-rit-badge" hidden>⚡ RUN IT TWICE ON</span>
+                </div>
+
+                <!-- Pot Display -->
+                <div class="pot-container" id="pot-container">
+                  <div class="main-pot-badge" id="main-pot-badge">
+                    <span class="chip-dot"></span>
+                    <span>Pote: <strong id="total-pot-value">$0.00</strong></span>
+                  </div>
+                  <div class="side-pots-row" id="side-pots-row"></div>
+                </div>
+
+                <!-- Community Cards (Board 1 & optional Board 2 for Run It Twice) -->
+                <div class="boards-stack" id="boards-stack">
+                  <div class="community-cards" id="community-cards">
+                    <div class="card-slot" data-index="0"></div>
+                    <div class="card-slot" data-index="1"></div>
+                    <div class="card-slot" data-index="2"></div>
+                    <div class="card-slot" data-index="3"></div>
+                    <div class="card-slot" data-index="4"></div>
+                  </div>
+                  <div class="community-cards second-board" id="community-cards-2" hidden>
+                    <span class="board-2-tag">BOARD 2</span>
+                    <div class="card-slot" data-index="0"></div>
+                    <div class="card-slot" data-index="1"></div>
+                    <div class="card-slot" data-index="2"></div>
+                    <div class="card-slot" data-index="3"></div>
+                    <div class="card-slot" data-index="4"></div>
+                  </div>
+                </div>
+
+                <!-- Hand Result / Combo Banner (Showdown / Hand Complete) -->
+                <div class="table-banner" id="table-result-banner" hidden></div>
+
+                <!-- Chip Flight Animation Layer -->
+                <div class="chip-flight-layer" id="chip-flight-layer"></div>
+              </div>
+            </div>
+
+            <!-- 6 Seats Layer -->
+            <div class="seats-layer" id="seats-layer"></div>
+          </div>
+
+          <!-- Bottom Controls Dock -->
+          <div class="controls-dock">
+            <!-- Action Log Ticker -->
+            <div class="hand-log" id="hand-log">
+              <div class="hand-log-title">Ações da Mão</div>
+              <ul class="hand-log-list" id="hand-log-list"></ul>
+            </div>
+
+            <!-- Human Action Controls -->
+            <div class="action-panel" id="action-panel" hidden>
+              <div class="bet-sizing-bar" id="bet-sizing-bar">
+                <div class="preset-buttons">
+                  <button type="button" class="btn-preset" data-preset="halfPot">1/2 Pot</button>
+                  <button type="button" class="btn-preset" data-preset="threeQuarterPot">3/4 Pot</button>
+                  <button type="button" class="btn-preset" data-preset="pot">Pot</button>
+                  <button type="button" class="btn-preset btn-preset-allin" data-preset="allIn">All-In</button>
+                </div>
+                <div class="slider-wrap">
+                  <input type="range" id="bet-slider" min="0" max="100" step="1" value="0" />
+                  <input type="number" id="bet-input" class="bet-num-input" min="0" step="1" value="0" />
+                </div>
+              </div>
+
+              <div class="main-action-buttons">
+                <button type="button" class="btn-action btn-fold" id="btn-fold">
+                  <span>Fold</span>
+                  <kbd>F</kbd>
+                </button>
+                <button type="button" class="btn-action btn-check-call" id="btn-check-call">
+                  <span id="btn-check-call-label">Check</span>
+                  <kbd>C</kbd>
+                </button>
+                <button type="button" class="btn-action btn-raise" id="btn-bet-raise">
+                  <span id="btn-bet-raise-label">Raise</span>
+                  <kbd>R</kbd>
+                </button>
+              </div>
+            </div>
+
+            <!-- Between-Hands Panel -->
+            <div class="next-hand-panel" id="next-hand-panel" hidden>
+              <div class="next-hand-summary" id="next-hand-summary">Mão finalizada.</div>
+              <div class="next-hand-actions">
+                <button type="button" class="btn btn-neon-purple btn-sm" id="btn-rabbit-hunt" hidden>
+                  🐇 Rabbit Hunt
+                </button>
+                <button type="button" class="btn btn-gold btn-lg" id="btn-next-hand">
+                  Próxima Mão <kbd>Space</kbd>
+                </button>
+              </div>
+            </div>
+
+            <!-- Waiting / AI Thinking Indicator -->
+            <div class="ai-thinking-bar" id="ai-thinking-bar" hidden>
+              <span class="pulse-dot"></span>
+              <span id="ai-thinking-text">Aguardando jogada...</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Coach GTO HUD Side Panel -->
+        <aside class="coach-hud" id="coach-hud" hidden>
+          <div class="coach-header">
+            <div class="coach-title">
+              <span>🎓</span>
+              <h3>Coach GTO</h3>
+            </div>
+            <div class="coach-header-actions">
+              <button type="button" class="btn-mini-neon" id="btn-open-ranges-hud" title="Abrir Matriz de Ranges 13×13">
+                13×13
+              </button>
+              <button type="button" class="icon-btn-sm" id="btn-close-coach" title="Recolher Coach">✕</button>
+            </div>
+          </div>
+
+          <div class="coach-body">
+            <!-- Real-time Analysis -->
+            <div class="coach-section" id="coach-live-section">
+              <div class="coach-section-label">Análise em Tempo Real</div>
+              <div id="coach-live-empty" class="coach-empty">
+                Aguardando sua vez para calcular equidade e EV...
+              </div>
+              <div id="coach-live-content" hidden>
+                <div class="metric-row">
+                  <span>Equidade Estimada</span>
+                  <strong id="coach-equity">0%</strong>
+                </div>
+                <div class="equity-bar">
+                  <div class="equity-fill" id="coach-equity-fill" style="width: 0%"></div>
+                </div>
+
+                <div class="coach-metrics-grid">
+                  <div class="mini-metric">
+                    <span>Pot Odds</span>
+                    <strong id="coach-pot-odds">0%</strong>
+                  </div>
+                  <div class="mini-metric">
+                    <span>EV Call</span>
+                    <strong id="coach-ev-call">$0.00</strong>
+                  </div>
+                  <div class="mini-metric">
+                    <span>SPR</span>
+                    <strong id="coach-spr">0.0</strong>
+                  </div>
+                </div>
+
+                <div class="coach-recommendation">
+                  <span class="rec-label">Sugestão GTO</span>
+                  <strong class="rec-action" id="coach-rec-action">CHECK</strong>
+                </div>
+                <p class="coach-reasoning" id="coach-reasoning"></p>
+              </div>
+            </div>
+
+            <!-- Post-Decision Feedback -->
+            <div class="coach-section" id="coach-feedback-section">
+              <div class="coach-section-label">Último Feedback</div>
+              <div id="coach-feedback-empty" class="coach-empty">
+                Faça uma jogada para receber a avaliação do Coach.
+              </div>
+              <div id="coach-feedback-content" hidden>
+                <div class="feedback-top">
+                  <span class="grade-badge" id="coach-grade-badge">OPTIMAL</span>
+                  <span class="ev-delta" id="coach-ev-delta">EV: 0.00</span>
+                </div>
+                <div class="feedback-compare" id="coach-feedback-compare"></div>
+                <p class="coach-reasoning" id="coach-feedback-summary"></p>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- REBUY MODAL -->
+    <div class="modal-backdrop" id="rebuy-modal" hidden>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Recarregar Fichas (Rebuy)</h3>
+          <button type="button" class="icon-btn-sm" id="btn-close-rebuy">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="hint-text" id="rebuy-info">Adicione fichas da sua carteira para o seu stack.</p>
+          <div class="form-row">
+            <label for="rebuy-amount">Valor do Rebuy ($)</label>
+            <input type="number" id="rebuy-amount" class="form-control" min="1" step="5" value="100" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="btn-cancel-rebuy">Cancelar</button>
+          <button type="button" class="btn btn-gold" id="btn-confirm-rebuy">Confirmar Rebuy</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOURNAMENT OVER MODAL -->
+    <div class="modal-backdrop" id="tournament-over-modal" hidden>
+      <div class="modal-card modal-celebration">
+        <div class="modal-header">
+          <h3 id="t-over-title">Torneio Finalizado!</h3>
+        </div>
+        <div class="modal-body">
+          <div class="t-over-rank" id="t-over-rank">1º Lugar</div>
+          <div class="t-over-prize" id="t-over-prize">Prêmio: $195.00</div>
+          <p class="hint-text" id="t-over-desc">A premiação foi creditada na sua carteira.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-gold btn-lg btn-block" id="btn-t-over-lobby">
+            Voltar ao Lobby
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- GTO RANGES 13x13 MODAL -->
+    <div class="modal-backdrop" id="ranges-modal" hidden>
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <h3>📐 Matriz de Ranges Pré-Flop GTO (13×13)</h3>
+          <button type="button" class="icon-btn-sm" id="btn-close-ranges">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="ranges-toolbar">
+            <div class="pos-pills" id="ranges-pos-pills">
+              <button type="button" class="pill-btn" data-pos="UTG">UTG</button>
+              <button type="button" class="pill-btn" data-pos="MP">MP</button>
+              <button type="button" class="pill-btn" data-pos="CO">CO</button>
+              <button type="button" class="pill-btn active" data-pos="BTN">BTN</button>
+              <button type="button" class="pill-btn" data-pos="SB">SB</button>
+              <button type="button" class="pill-btn" data-pos="BB">BB</button>
+            </div>
+            <div class="ranges-legend">
+              <span class="leg-item"><i class="leg-dot act-RAISE"></i>Raise</span>
+              <span class="leg-item"><i class="leg-dot act-THREE_BET"></i>3-Bet</span>
+              <span class="leg-item"><i class="leg-dot act-CALL"></i>Call</span>
+              <span class="leg-item"><i class="leg-dot act-FOLD"></i>Fold</span>
+            </div>
+          </div>
+
+          <div class="ranges-layout">
+            <div class="range-grid-13x13" id="range-grid-13x13"></div>
+            <div class="range-detail-card" id="range-detail-card">
+              <div class="eyebrow">Frequências da Mão</div>
+              <h4 id="range-detail-hand">Passe o mouse ou clique</h4>
+              <div id="range-detail-freqs" class="range-freqs-list">
+                <p class="hint-text">Selecione qualquer célula na matriz 13×13 para inspecionar as frequências exatas de Raise, 3-Bet, Call e Fold.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HAND HISTORY & REPLAY MODAL -->
+    <div class="modal-backdrop" id="history-modal" hidden>
+      <div class="modal-card modal-xl">
+        <div class="modal-header">
+          <h3>📜 Histórico &amp; Replay Visual de Mãos</h3>
+          <button type="button" class="icon-btn-sm" id="btn-close-history">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="history-toolbar">
+            <div class="grade-filters" id="history-grade-filters">
+              <button type="button" class="pill-btn active" data-grade="ALL">Todas</button>
+              <button type="button" class="pill-btn" data-grade="OPTIMAL">Optimal</button>
+              <button type="button" class="pill-btn" data-grade="MISTAKE">Mistakes</button>
+              <button type="button" class="pill-btn" data-grade="BLUNDER">Blunders</button>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-hands">🔄 Atualizar</button>
+          </div>
+
+          <div class="history-split">
+            <div class="hands-list-col" id="hands-list-col">
+              <div class="empty-cell">Carregando mãos...</div>
+            </div>
+
+            <div class="replay-col" id="replay-col">
+              <div class="replay-empty" id="replay-empty">
+                Selecione uma mão à esquerda para iniciar o Replay Visual passo-a-passo.
+              </div>
+              <div class="replay-player" id="replay-player" hidden>
+                <div class="replay-top-meta">
+                  <span id="replay-title">Mão #1</span>
+                  <span class="grade-badge" id="replay-worst-grade">OPTIMAL</span>
+                </div>
+
+                <div class="replay-stage">
+                  <div class="replay-board-row">
+                    <span class="replay-street-tag" id="replay-street-tag">PREFLOP</span>
+                    <div class="replay-cards" id="replay-board-cards"></div>
+                    <span class="replay-pot-badge" id="replay-pot-badge">Pote: $0.00</span>
+                  </div>
+                  <div class="replay-hero-row">
+                    <span>Suas Cartas:</span>
+                    <div class="replay-cards" id="replay-hero-cards"></div>
+                  </div>
+                  <div class="replay-action-spotlight" id="replay-action-spotlight">
+                    Início da mão
+                  </div>
+                  <div class="replay-coach-box" id="replay-coach-box" hidden></div>
+                </div>
+
+                <div class="replay-controls">
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-replay-reset">⏮ Início</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-replay-prev">◀ Anterior</button>
+                  <button type="button" class="btn btn-neon-cyan btn-sm" id="btn-replay-play">▶ Play</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-replay-next">Próximo ▶</button>
+                  <span class="replay-step-counter" id="replay-step-counter">0 / 0</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MTT LEADERBOARD MODAL -->
+    <div class="modal-backdrop" id="mtt-modal" hidden>
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <h3>🏆 Leaderboard do Torneio (MTT)</h3>
+          <button type="button" class="icon-btn-sm" id="btn-close-mtt">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="mtt-summary-grid">
+            <div class="stat-box">
+              <span class="stat-label">Jogadores Vivos</span>
+              <strong class="stat-val" id="mtt-players-alive">--</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Stack Médio</span>
+              <strong class="stat-val" id="mtt-avg-stack">--</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Timer de Blinds</span>
+              <strong class="stat-val" id="mtt-blind-timer">--</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Premiação Total</span>
+              <strong class="stat-val" id="mtt-prize-pool">--</strong>
+            </div>
+          </div>
+
+          <div class="mtt-status-flags" id="mtt-status-flags"></div>
+
+          <div class="table-responsive">
+            <table class="tx-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Jogador</th>
+                  <th class="text-right">Stack</th>
+                  <th class="text-right">Big Blinds</th>
+                </tr>
+              </thead>
+              <tbody id="mtt-leaderboard-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div class="toast-container" id="toast-container"></div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

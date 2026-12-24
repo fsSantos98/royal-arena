@@ -1,0 +1,27 @@
+{
+  "name": "royal-checkers-arena",
+  "version": "1.0.0",
+  "description": "Royal Checkers Arena — Jogo completo de Damas (Brasileira 8x8 e Clássica) em Node.js v24 (zero dependências) com IA Alpha-Beta/PVS, Coach em tempo real, Puzzles Táticos, Boss Rush, Torneios e Multiplayer LAN.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "checkers",
+    "draughts",
+    "brazilian-checkers",
+    "ai",
+    "alpha-beta",
+    "pvs",
+    "coach",
+    "sqlite",
+    "sse",
+    "nodejs"
+  ],
+  "license": "MIT"
+}

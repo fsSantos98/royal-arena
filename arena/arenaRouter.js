@@ -1,6 +1,7 @@
 import { defaultArenaStore } from './arenaStore.js';
 import { defaultWalletStore } from '../poker/src/server/walletStore.js';
 import { addCoinsTransaction } from '../chess/src/server/profileStore.js';
+import { addCoinsTransaction as addCheckersCoins } from '../checkers/src/server/profileStore.js';
 
 function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, {
@@ -47,11 +48,16 @@ export async function handleArenaApi(req, res, url, store = defaultArenaStore) {
     if (!result.ok) {
       return sendJson(res, 400, { ok: false, error: { code: 'CLAIM_FAILED', message: result.error } });
     }
-    // Credit both Chess Arena Coins and Poker Bankroll bonus when claimed from the Portal
+    // Credit Chess, Checkers Arena Coins and Poker Bankroll bonus when claimed from the Portal
     try {
       addCoinsTransaction('TRAINING_BONUS', result.rewardCoins, `Missão diária: ${code}`, code);
     } catch {
       // Ignore if chess DB is not initialized yet
+    }
+    try {
+      addCheckersCoins('TRAINING_BONUS', result.rewardCoins, `Missão diária: ${code}`, code);
+    } catch {
+      // Ignore if checkers DB is not initialized yet
     }
     try {
       await defaultWalletStore.credit(result.rewardCoins, 'TOP_UP', `Bônus Missão Diária (${code})`);

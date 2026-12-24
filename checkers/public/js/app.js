@@ -1,0 +1,1490 @@
+/**
+ * Royal Checkers Arena — Main Application Orchestrator
+ */
+
+import { api, createSseStream, emitArenaEvent } from './api.js';
+import { CheckersBoardView, buildReplayState } from './board.js';
+import { LobbyController, BOTS } from './lobby.js';
+import {
+  showToast,
+  showGameOverModal,
+  showCustomResultModal,
+  launchNeonConfetti,
+  confirmAction,
+  escapeHtml,
+} from './modals.js';
+import { sound } from './sound.js';
+
+const CLASSIFICATION_META = {
+  BRILLIANT: { symbol: '!!', label: 'Brilhante' },
+  GREAT: { symbol: '!', label: 'Ótimo Lance' },
+  BEST: { symbol: '★', label: 'Melhor Lance' },
+  EXCELLENT: { symbol: '✓', label: 'Excelente' },
+  GOOD: { symbol: '✓', label: 'Bom' },
+  INACCURACY: { symbol: '?!', label: 'Imprecisão' },
+  MISTAKE: { symbol: '?', label: 'Erro' },
+  BLUNDER: { symbol: '??', label: 'Erro Grave' },
+};
+
+const MOOD_ICONS = {
+  CONFIDENT: '😎',
+  SURPRISED: '😲',
+  PRESSURED: '😰',
+  VICTORIOUS: '😈',
+  RESPECTFUL: '🤝',
+};
+
+function formatClock(ms) {
+  if (ms === null || ms === undefined || ms < 0) return '∞';
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+class RoyalCheckersApp {
+  constructor() {
+    this.view = 'lobby';
+    this.sessionType = null; // 'GAME' | 'PUZZLE' | 'LAN' | 'REPLAY'
+    this.gameSession = null;
+    this.sse = null;
+    this.replayPly = null;
+
+    // Puzzle & Puzzle Rush
+    this.puzzleSession = null;
+    this.puzzleRush = null;
+    this.puzzleRushTimer = null;
+
+    // Boss Rush local tracker (synced with server bossRush object when present)
+    this.bossRush = null;
+
+    // LAN
+    this.lanSession = null;
+
+    // Replay
+    this.replayGame = null;
+
+    // Clocks RAF
+    this.clockRafId = null;
+    this.clockSync = { wMs: null, bMs: null, active: null, syncedAt: 0 };
+    this.lastTickSecond = { w: null, b: null };
+    this.gameOverModalShownForId = null;
+
+    this.board = new CheckersBoardView(document.getElementById('checkers-board-container'), {
+      onMoveAttempt: (move) => this.handleBoardMoveAttempt(move),
+    });
+
+    this.lobby = new LobbyController({
+      onStartGame: (opts) => this.startBotGame(opts),
+      onStartPuzzle: (theme, variant) => this.startPuzzleChallenge(theme, variant),
+      onStartPuzzleRush: (variant) => this.startPuzzleRush(variant),
+      onStartBossRush: (variant) => this.startBossRush(variant),
+      onOpenReplay: (gameId) => this.openGameReplay(gameId),
+      onJoinLanRoom: (roomData) => this.enterLanRoom(roomData),
+      onProfileUpdated: (profile) => this.updateTopbarProfile(profile),
+    });
+
+    this._initControls();
+    this._initThemeAndSound();
+    this._initKeyboardShortcuts();
+    this.lobby.refreshProfile();
+    this.lobby.setTab('duel');
+  }
+
+  _initControls() {
+    document.getElementById('brand-home')?.addEventListener('click', () => this.returnToLobby('duel'));
+
+    document.querySelectorAll('.nav-tab[data-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.returnToLobby(btn.dataset.nav);
+      });
+    });
+
+    document.getElementById('btn-back-lobby')?.addEventListener('click', () => this.returnToLobby());
+    document.getElementById('btn-flip-board')?.addEventListener('click', () => {
+      this.board.flip();
+      this.renderPlayerBars();
+    });
+    document.getElementById('btn-hint')?.addEventListener('click', () => this.requestHint());
+    document.getElementById('btn-toggle-coach-arena')?.addEventListener('click', () => this.toggleCoachPanel());
+    document.getElementById('btn-resign')?.addEventListener('click', () => this.resignCurrentGame());
+    document.getElementById('btn-next-puzzle')?.addEventListener('click', () => {
+      this.startPuzzleChallenge(this.lobby.selectedPuzzleTheme, this.lobby.selectedVariant);
+    });
+    document.getElementById('btn-lan-rematch')?.addEventListener('click', () => this.requestLanRematch());
+
+    // Replay navigation
+    document.getElementById('btn-rep-start')?.addEventListener('click', () => this.jumpToPly(0));
+    document.getElementById('btn-rep-prev')?.addEventListener('click', () => this.stepPly(-1));
+    document.getElementById('btn-rep-next')?.addEventListener('click', () => this.stepPly(1));
+    document.getElementById('btn-rep-end')?.addEventListener('click', () => this.jumpToPly(null));
+    document.getElementById('btn-copy-pdn')?.addEventListener('click', () => this.copyMovesNotation());
+  }
+
+  _initThemeAndSound() {
+    const themeSelect = document.getElementById('board-theme-select');
+    const savedTheme = localStorage.getItem('rka_board_theme') || 'cyber';
+    document.documentElement.setAttribute('data-board-theme', savedTheme);
+    if (themeSelect) {
+      themeSelect.value = savedTheme;
+      themeSelect.addEventListener('change', (ev) => {
+        const val = ev.target.value;
+        document.documentElement.setAttribute('data-board-theme', val);
+        localStorage.setItem('rka_board_theme', val);
+      });
+    }
+
+    const muteBtn = document.getElementById('btn-sound-mute');
+    const musicBtn = document.getElementById('btn-music-toggle');
+
+    const syncMuteUi = () => {
+      if (!muteBtn) return;
+      muteBtn.textContent = sound.muted ? '🔇 Mudo' : '🔊 Som';
+      muteBtn.classList.toggle('active', !sound.muted);
+    };
+    const syncMusicUi = () => {
+      if (!musicBtn) return;
+      musicBtn.textContent = sound.musicEnabled ? '🎵 Lo-Fi On' : '🎵 Lo-Fi';
+      musicBtn.classList.toggle('active', sound.musicEnabled && !sound.muted);
+    };
+
+    syncMuteUi();
+    syncMusicUi();
+
+    muteBtn?.addEventListener('click', () => {
+      sound.toggleMute();
+      syncMuteUi();
+      syncMusicUi();
+    });
+
+    musicBtn?.addEventListener('click', () => {
+      if (sound.muted) sound.setMuted(false);
+      sound.toggleMusic();
+      syncMuteUi();
+      syncMusicUi();
+    });
+  }
+
+  _initKeyboardShortcuts() {
+    window.addEventListener('keydown', (ev) => {
+      if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA' || ev.target.tagName === 'SELECT') {
+        return;
+      }
+      const key = ev.key.toLowerCase();
+      if (key === 'm') {
+        document.getElementById('btn-sound-mute')?.click();
+      } else if (this.view === 'arena') {
+        if (key === 'f') {
+          this.board.flip();
+          this.renderPlayerBars();
+        } else if (key === 'h') {
+          this.requestHint();
+        } else if (ev.key === 'ArrowLeft') {
+          this.stepPly(-1);
+        } else if (ev.key === 'ArrowRight') {
+          this.stepPly(1);
+        }
+      }
+    });
+  }
+
+  updateTopbarProfile(profile) {
+    if (!profile) return;
+    const u = document.getElementById('top-username');
+    const e = document.getElementById('top-elo');
+    const c = document.getElementById('top-coins');
+    const l = document.getElementById('top-lvl');
+    if (u) u.textContent = profile.username || 'Player';
+    if (e) e.textContent = `${profile.eloRating || 1200} ELO`;
+    if (c) c.textContent = `${profile.arenaCoins ?? 1000} 🪙`;
+    if (l) l.textContent = `Nv ${profile.level || 1}`;
+  }
+
+  switchView(viewName) {
+    this.view = viewName;
+    document.getElementById('lobby-view')?.classList.toggle('hidden', viewName !== 'lobby');
+    document.getElementById('arena-view')?.classList.toggle('hidden', viewName !== 'arena');
+  }
+
+  _cleanupActiveSession() {
+    if (this.sse) {
+      this.sse.close();
+      this.sse = null;
+    }
+    if (this.clockRafId) {
+      cancelAnimationFrame(this.clockRafId);
+      this.clockRafId = null;
+    }
+    if (this.puzzleRushTimer) {
+      clearInterval(this.puzzleRushTimer);
+      this.puzzleRushTimer = null;
+    }
+    if (this.lanSession?.code && this.lanSession?.playerToken) {
+      api.leaveRoom(this.lanSession.code, this.lanSession.playerToken).catch(() => {});
+    }
+    this.replayPly = null;
+    this.board.setCoachArrows([]);
+    this._hideBotBubble();
+  }
+
+  returnToLobby(targetTab = null) {
+    this._cleanupActiveSession();
+    this.sessionType = null;
+    this.gameSession = null;
+    this.puzzleSession = null;
+    this.puzzleRush = null;
+    this.bossRush = null;
+    this.lanSession = null;
+    this.replayGame = null;
+    this.switchView('lobby');
+    this.lobby.refreshProfile();
+    this.lobby.setTab(targetTab || this.lobby.currentTab || 'duel');
+  }
+
+  // =========================================================================
+  // GAME MODES: QUICK_MATCH, COACH_MODE, BOSS_RUSH, TOURNAMENT
+  // =========================================================================
+  async startBotGame(opts = {}) {
+    this._cleanupActiveSession();
+    try {
+      let data;
+      if (opts.resumeGameId) {
+        data = await api.getGameState(opts.resumeGameId);
+      } else if (opts.bossRushId) {
+        data = await api.nextBossRushStage({
+          bossRushId: opts.bossRushId,
+          variant: opts.variant || 'BRAZILIAN',
+          color: opts.color || 'w',
+          timeControl: opts.timeControl || '5+3',
+        });
+      } else {
+        data = await api.startGame({
+          mode: opts.mode || 'COACH_MODE',
+          variant: opts.variant || 'BRAZILIAN',
+          botId: opts.botId || 'CASUAL_1200',
+          color: opts.color || 'w',
+          timeControl: opts.timeControl || '10+5',
+          bossStage: opts.bossStage,
+        });
+      }
+
+      this.sessionType = 'GAME';
+      this.gameSession = {
+        ...data,
+        coachVisible: data.mode === 'COACH_MODE' || Boolean(data.coach?.enabled),
+        tournamentId: opts.tournamentId || null,
+      };
+      this.gameOverModalShownForId = null;
+
+      if (data.mode === 'BOSS_RUSH') {
+        this.bossRush = data.bossRush || {
+          stage: opts.bossStage || 1,
+          totalStages: 5,
+          lives: 2,
+          maxLives: 2,
+          accumulatedCoins: 0,
+        };
+      } else {
+        this.bossRush = null;
+      }
+
+      this._enterArenaForGame();
+      this._connectGameSse(data.gameId);
+
+      if (data.botReaction) {
+        this._showBotBubble(data.botReaction);
+      }
+    } catch (err) {
+      showToast(`Erro ao iniciar partida: ${err.message}`, 'error');
+    }
+  }
+
+  async startBossRush(variant = 'BRAZILIAN') {
+    this.bossRush = {
+      active: true,
+      variant,
+      stage: 1,
+      totalStages: 5,
+      lives: 2,
+      maxLives: 2,
+      accumulatedCoins: 0,
+    };
+    await this.startBotGame({
+      mode: 'BOSS_RUSH',
+      variant,
+      botId: BOTS[0].id,
+      color: 'w',
+      timeControl: '5+3',
+      bossStage: 1,
+    });
+  }
+
+  _enterArenaForGame() {
+    const gs = this.gameSession;
+    const state = gs.state;
+    const playerColor = gs.playerColor || 'w';
+
+    this.switchView('arena');
+    this.board.setPlayerColor(playerColor);
+    this.board.setOrientation(playerColor);
+    this.board.setInteractive(state?.status === 'IN_PROGRESS');
+    this.board.setState(state, { animate: false });
+    this.board.setCoachArrows(gs.coachVisible ? gs.coach?.arrows || [] : []);
+
+    this._syncClockState(gs.clocks);
+    this._startClockLoop();
+    this._configureArenaToolbar();
+    this._renderVariantBadge(gs.variant || state?.variant, gs.mode);
+    this._renderRushBanner();
+    this.renderPlayerBars();
+    this._renderEvalBar(gs.coach?.evalCp ?? 0, gs.coach?.winPct ?? 50);
+    this._renderCoachHud(gs.coach);
+    this._renderMovesList(state?.history || []);
+  }
+
+  _connectGameSse(gameId) {
+    if (!gameId) return;
+    this.sse = createSseStream(`/api/game/stream?gameId=${encodeURIComponent(gameId)}`, {
+      snapshot: (data) => {
+        if (!data || !this.gameSession) return;
+        this._applyGameUpdate(data);
+      },
+      state: (data) => {
+        if (!data || !this.gameSession) return;
+        this._applyGameUpdate(data);
+      },
+      bot_move: (data) => {
+        if (!data || !this.gameSession) return;
+        this._applyGameUpdate(data);
+        const move = data.move || data.botMove || data.state?.lastMove;
+        if (move) {
+          sound.playForMove(move);
+          if (move.promoted) launchNeonConfetti(22);
+        }
+        if (data.botReaction) this._showBotBubble(data.botReaction);
+      },
+      coach: (coachData) => {
+        if (!this.gameSession || !coachData) return;
+        this.gameSession.coach = { ...this.gameSession.coach, ...coachData };
+        this._renderEvalBar(coachData.evalCp ?? 0, coachData.winPct ?? 50);
+        this._renderCoachHud(this.gameSession.coach);
+        if (this.gameSession.coachVisible) {
+          this.board.setCoachArrows(coachData.arrows || []);
+        }
+        if (coachData.classification === 'BRILLIANT') {
+          emitArenaEvent('CHECKERS_BRILLIANT', 1);
+          launchNeonConfetti(24);
+        }
+      },
+      clock: (clocks) => {
+        this._syncClockState(clocks);
+      },
+      game_over: (payload) => {
+        if (!this.gameSession) return;
+        this._handleGameOver(payload);
+      },
+    });
+  }
+
+  _applyGameUpdate(data) {
+    if (data.state) {
+      this.gameSession.state = data.state;
+      if (this.replayPly === null) {
+        this.board.setState(data.state, { animate: true });
+        this.board.setInteractive(data.state.status === 'IN_PROGRESS');
+      }
+      this._renderMovesList(data.state.history || []);
+    }
+    if (data.clocks) {
+      this._syncClockState(data.clocks);
+    }
+    if (data.coach) {
+      this.gameSession.coach = { ...this.gameSession.coach, ...data.coach };
+      this._renderEvalBar(data.coach.evalCp ?? 0, data.coach.winPct ?? 50);
+      this._renderCoachHud(this.gameSession.coach);
+      if (this.gameSession.coachVisible) {
+        this.board.setCoachArrows(data.coach.arrows || []);
+      }
+    }
+    if (data.bossRush) {
+      this.bossRush = data.bossRush;
+      this._renderRushBanner();
+    }
+    this.renderPlayerBars();
+    if (data.state?.status === 'FINISHED' && !this.gameOverModalShownForId) {
+      this._handleGameOver(data);
+    }
+  }
+
+  _handleGameOver(payload) {
+    const gameId = this.gameSession?.gameId || 'finished';
+    if (this.gameOverModalShownForId === gameId) return;
+    this.gameOverModalShownForId = gameId;
+
+    if (payload.state) {
+      this.gameSession.state = payload.state;
+      this.board.setState(payload.state, { animate: true });
+      this.board.setInteractive(false);
+      this._renderMovesList(payload.state.history || []);
+    }
+    this._syncClockState({ ...this.clockSync, active: null });
+    this.renderPlayerBars();
+
+    const playerColor = this.gameSession?.playerColor || 'w';
+    const winner = payload.winner ?? payload.state?.winner;
+    const isWin = winner === playerColor;
+    const isDraw = winner === 'DRAW' || winner === 'draw';
+
+    sound.playGameOver(isWin || isDraw);
+    if (isWin) launchNeonConfetti(52);
+
+    emitArenaEvent('CHECKERS_GAME_END', isWin ? 'WIN' : isDraw ? 'DRAW' : 'LOSS');
+    if (this.gameSession?.mode === 'BOSS_RUSH') {
+      const stage = payload.bossRush?.stage ?? this.bossRush?.stage ?? 1;
+      emitArenaEvent('BOSS_RUSH_CHECKERS', isWin ? stage : Math.max(0, stage - 1));
+    }
+
+    // Update Boss Rush local fallback state if server didn't attach full bossRush object
+    let bossInfo = payload.bossRush || this.bossRush;
+    if (this.gameSession?.mode === 'BOSS_RUSH' && bossInfo) {
+      const currentStage = Number(bossInfo.stage || 1);
+      const maxLives = Number(bossInfo.maxLives || 2);
+      let lives = bossInfo.lives !== undefined ? Number(bossInfo.lives) : maxLives;
+      if (!isWin && !isDraw && payload.bossRush?.lives === undefined) {
+        lives = Math.max(0, lives - 1);
+      }
+      const canAdvance =
+        bossInfo.canAdvance !== undefined
+          ? bossInfo.canAdvance
+          : isWin && currentStage < (bossInfo.totalStages || 5);
+      bossInfo = { ...bossInfo, lives, maxLives, canAdvance };
+      this.bossRush = bossInfo;
+      this._renderRushBanner();
+    }
+
+    this.lobby.refreshProfile();
+
+    const mode = this.gameSession?.mode;
+    const bossRushId = bossInfo?.runId || this.gameSession?.bossRush?.runId;
+    const nextStage = Number(bossInfo?.stage || 1);
+    const canRetryBoss = mode === 'BOSS_RUSH' && !isWin && (bossInfo?.lives || 0) > 0;
+
+    showGameOverModal(
+      {
+        ...payload,
+        playerColor,
+        bossRush: mode === 'BOSS_RUSH' ? bossInfo : null,
+      },
+      {
+        onNextBoss:
+          mode === 'BOSS_RUSH' && bossInfo?.canAdvance
+            ? () => {
+                if (bossRushId) {
+                  this.startBotGame({
+                    mode: 'BOSS_RUSH',
+                    bossRushId,
+                    variant: this.gameSession.variant || 'BRAZILIAN',
+                    color: 'w',
+                    timeControl: '5+3',
+                  });
+                } else {
+                  const bot = BOTS[nextStage - 1] || BOTS[BOTS.length - 1];
+                  this.startBotGame({
+                    mode: 'BOSS_RUSH',
+                    variant: this.gameSession.variant || 'BRAZILIAN',
+                    botId: bot.id,
+                    color: 'w',
+                    timeControl: '5+3',
+                    bossStage: nextStage,
+                  });
+                }
+              }
+            : null,
+        onRematch:
+          mode === 'BOSS_RUSH'
+            ? canRetryBoss
+              ? () => {
+                  if (bossRushId) {
+                    this.startBotGame({
+                      mode: 'BOSS_RUSH',
+                      bossRushId,
+                      variant: this.gameSession.variant || 'BRAZILIAN',
+                      color: 'w',
+                      timeControl: '5+3',
+                    });
+                  } else {
+                    const stage = bossInfo.stage || 1;
+                    const bot = BOTS[stage - 1] || BOTS[0];
+                    this.startBotGame({
+                      mode: 'BOSS_RUSH',
+                      variant: this.gameSession.variant || 'BRAZILIAN',
+                      botId: bot.id,
+                      color: 'w',
+                      timeControl: '5+3',
+                      bossStage: stage,
+                    });
+                  }
+                }
+              : () => this.startBossRush(this.gameSession.variant || 'BRAZILIAN')
+            : () => {
+                if (this.gameSession?.tournamentId) {
+                  this.returnToLobby('tournaments');
+                } else {
+                  this.startBotGame({
+                    mode: this.gameSession.mode,
+                    variant: this.gameSession.variant,
+                    botId: this.gameSession.bot?.id || 'CASUAL_1200',
+                    color: this.gameSession.playerColor,
+                    timeControl: this.lobby.selectedTime || '10+5',
+                  });
+                }
+              },
+        onAnalyze: () => {
+          this.jumpToPly(0);
+        },
+        onLobby: () => this.returnToLobby(this.gameSession?.tournamentId ? 'tournaments' : 'duel'),
+      }
+    );
+  }
+
+  // =========================================================================
+  // PUZZLES & PUZZLE RUSH (3 MIN / 3 VIDAS)
+  // =========================================================================
+  async startPuzzleChallenge(theme = 'ALL', variant = 'BRAZILIAN') {
+    if (!this.puzzleRush) {
+      this._cleanupActiveSession();
+    }
+    try {
+      const data = await api.getNextPuzzle(theme, variant);
+      const puzzle = data.puzzle;
+      if (!puzzle) {
+        showToast('Nenhum puzzle disponível para este filtro.', 'info');
+        return;
+      }
+
+      this.sessionType = 'PUZZLE';
+      this.puzzleSession = {
+        puzzle,
+        stats: data.stats || {},
+        state: puzzle.state,
+        initialBoard: Array.isArray(puzzle.state?.board) ? [...puzzle.state.board] : null,
+        stepIndex: 0,
+        solved: false,
+      };
+
+      this.switchView('arena');
+      const pColor = puzzle.playerColor || puzzle.state?.turn || 'w';
+      this.board.setPlayerColor(pColor);
+      this.board.setOrientation(pColor);
+      this.board.setInteractive(true);
+      this.board.setCoachArrows([]);
+      this.board.setState(puzzle.state, { animate: false });
+
+      this._configureArenaToolbar();
+      this._renderVariantBadge(puzzle.variant || variant, 'PUZZLE');
+      this._renderRushBanner();
+      this.renderPlayerBars();
+      this._renderPuzzleHud();
+      this._renderMovesList(puzzle.state?.history || []);
+    } catch (err) {
+      showToast(`Erro ao carregar puzzle: ${err.message}`, 'error');
+    }
+  }
+
+  async startPuzzleRush(variant = 'BRAZILIAN') {
+    this._cleanupActiveSession();
+    this.puzzleRush = {
+      active: true,
+      variant,
+      score: 0,
+      lives: 3,
+      maxLives: 3,
+      remainingSec: 180,
+    };
+
+    await this.startPuzzleChallenge('ALL', variant);
+    this._renderRushBanner();
+
+    this.puzzleRushTimer = setInterval(() => {
+      if (!this.puzzleRush?.active) {
+        clearInterval(this.puzzleRushTimer);
+        this.puzzleRushTimer = null;
+        return;
+      }
+      this.puzzleRush.remainingSec -= 1;
+      if (this.puzzleRush.remainingSec <= 10 && this.puzzleRush.remainingSec > 0) {
+        sound.playTick();
+      }
+      this._renderRushBanner();
+      if (this.puzzleRush.remainingSec <= 0) {
+        this._finishPuzzleRush('Tempo esgotado!');
+      }
+    }, 1000);
+  }
+
+  _finishPuzzleRush(reason) {
+    if (!this.puzzleRush) return;
+    this.puzzleRush.active = false;
+    if (this.puzzleRushTimer) {
+      clearInterval(this.puzzleRushTimer);
+      this.puzzleRushTimer = null;
+    }
+    this.board.setInteractive(false);
+    const score = this.puzzleRush.score;
+    sound.playGameOver(score >= 3);
+    if (score >= 3) launchNeonConfetti(42);
+    emitArenaEvent('PUZZLE_RUSH_SCORE', score);
+
+    showCustomResultModal({
+      icon: score >= 5 ? '🔥' : '⚡',
+      title: 'Puzzle Rush Encerrado!',
+      subtitle: reason,
+      accent: 'var(--royal-gold)',
+      stats: [
+        { label: 'Pontuação', value: `${score} puzzles`, color: 'var(--neon-cyan)' },
+        { label: 'Vidas Restantes', value: `${this.puzzleRush.lives}/3`, color: 'var(--danger)' },
+      ],
+      primaryLabel: '🔄 Jogar Novamente',
+      onPrimary: () => this.startPuzzleRush(this.puzzleRush?.variant || 'BRAZILIAN'),
+      secondaryLabel: '🏠 Voltar ao Lobby',
+      onSecondary: () => this.returnToLobby('puzzles'),
+    });
+  }
+
+  // =========================================================================
+  // LAN MULTIPLAYER VIA SSE
+  // =========================================================================
+  enterLanRoom({ room, playerToken, playerColor }) {
+    this._cleanupActiveSession();
+    this.sessionType = 'LAN';
+    this.lanSession = {
+      code: room.code,
+      room,
+      playerToken,
+      playerColor: playerColor || 'w',
+    };
+    this.gameOverModalShownForId = null;
+
+    this.switchView('arena');
+    this.board.setPlayerColor(this.lanSession.playerColor);
+    this.board.setOrientation(this.lanSession.playerColor);
+    this.board.setCoachArrows([]);
+    if (room.state) {
+      this.board.setState(room.state, { animate: false });
+      this.board.setInteractive(room.status === 'PLAYING');
+    }
+
+    this._configureArenaToolbar();
+    this._renderLanBanner();
+    this._renderVariantBadge(room.variant || 'BRAZILIAN', 'LAN');
+    this.renderPlayerBars();
+    this._renderLanHud();
+
+    this.sse = createSseStream(
+      `/api/rooms/${encodeURIComponent(room.code)}/stream?token=${encodeURIComponent(playerToken)}`,
+      {
+        snapshot: (data) => this._applyLanUpdate(data),
+        room_update: (data) => this._applyLanUpdate(data),
+        move: (data) => {
+          this._applyLanUpdate(data);
+          const m = data?.move || data?.state?.lastMove;
+          if (m) sound.playForMove(m);
+        },
+        clock: (clocks) => this._syncClockState(clocks),
+        rematch_requested: () => {
+          showToast('Adversário solicitou revanche! Clique em "Revanche LAN".', 'gold');
+        },
+        player_left: (data) => {
+          const msg = data?.message || (data?.name ? `${data.name} saiu da sala.` : 'O outro jogador saiu da sala.');
+          showToast(msg, 'error');
+          this._renderLanBanner('Adversário desconectado');
+        },
+        game_over: (data) => {
+          this._applyLanUpdate(data);
+          const isWin = data?.winner === this.lanSession?.playerColor;
+          sound.playGameOver(isWin);
+          if (isWin) launchNeonConfetti(45);
+          showGameOverModal(
+            { ...data, playerColor: this.lanSession?.playerColor },
+            {
+              onRematch: () => this.requestLanRematch(),
+              onAnalyze: () => this.jumpToPly(0),
+              onLobby: () => this.returnToLobby('lan'),
+            }
+          );
+        },
+      }
+    );
+  }
+
+  _applyLanUpdate(data) {
+    if (!this.lanSession || !data) return;
+    const room = data.room || this.lanSession.room;
+    if (data.room) this.lanSession.room = data.room;
+    const state = data.state || room?.state;
+    if (state) {
+      this.lanSession.room.state = state;
+      this.board.setState(state, { animate: true });
+      this.board.setInteractive(state.status === 'IN_PROGRESS' && room.status === 'PLAYING');
+      this._renderMovesList(state.history || []);
+    }
+    if (data.clocks || room?.clocks) {
+      this._syncClockState(data.clocks || room.clocks);
+      if (!this.clockRafId) this._startClockLoop();
+    }
+    this._renderLanBanner();
+    this.renderPlayerBars();
+  }
+
+  async requestLanRematch() {
+    if (!this.lanSession) return;
+    try {
+      await api.rematchRoom(this.lanSession.code, this.lanSession.playerToken);
+      showToast('Pedido de revanche enviado!', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  // =========================================================================
+  // REPLAY DE HISTÓRICO
+  // =========================================================================
+  async openGameReplay(gameId) {
+    this._cleanupActiveSession();
+    try {
+      const data = await api.getGameDetail(gameId);
+      const game = data.game || data;
+      const moves =
+        typeof game.moves_json === 'string'
+          ? JSON.parse(game.moves_json)
+          : game.moves || game.movesJson || [];
+
+      this.sessionType = 'REPLAY';
+      this.replayGame = {
+        ...game,
+        moves,
+        variant: game.variant || 'BRAZILIAN',
+        playerColor: game.player_color || game.playerColor || 'w',
+      };
+      this.replayPly = 0;
+
+      this.switchView('arena');
+      this.board.setPlayerColor(this.replayGame.playerColor);
+      this.board.setOrientation(this.replayGame.playerColor);
+      this.board.setInteractive(false);
+      this.board.setCoachArrows([]);
+
+      const snap = buildReplayState(moves, 0, this.replayGame.variant);
+      this.board.setState(snap, { animate: false });
+
+      this._configureArenaToolbar();
+      this._renderVariantBadge(this.replayGame.variant, 'REPLAY');
+      this._renderMovesList(moves);
+      this.renderPlayerBars();
+      this._renderReplayHud();
+    } catch (err) {
+      showToast(`Erro ao abrir replay: ${err.message}`, 'error');
+    }
+  }
+
+  // =========================================================================
+  // BOARD MOVE SUBMISSION
+  // =========================================================================
+  async handleBoardMoveAttempt(move) {
+    if (!move) return;
+
+    if (this.sessionType === 'GAME' && this.gameSession) {
+      try {
+        sound.playForMove(move);
+        if (move.promoted) launchNeonConfetti(22);
+
+        const res = await api.makeMove({
+          gameId: this.gameSession.gameId,
+          from: move.from,
+          to: move.to,
+          path: move.path,
+        });
+        this._applyGameUpdate(res);
+        const botMove = res.botMove || res.state?.lastMove;
+        if (res.botMove) {
+          sound.playForMove(botMove);
+          if (botMove?.promoted) launchNeonConfetti(20);
+        }
+        if (res.botReaction) {
+          this._showBotBubble(res.botReaction);
+        }
+      } catch (err) {
+        sound.playIllegal();
+        showToast(err.message, 'error');
+        this.board.setState(this.gameSession.state, { animate: false });
+      }
+      return;
+    }
+
+    if (this.sessionType === 'PUZZLE' && this.puzzleSession) {
+      const p = this.puzzleSession;
+      try {
+        const res = await api.attemptPuzzle(p.puzzle.id, {
+          stepIndex: p.stepIndex,
+          from: move.from,
+          to: move.to,
+          path: move.path,
+        });
+
+        if (!res.correct) {
+          sound.playIllegal();
+          if (this.puzzleRush?.active) {
+            this.puzzleRush.lives -= 1;
+            this._renderRushBanner();
+            showToast(`Erro! Vidas restantes: ${this.puzzleRush.lives}/3`, 'error');
+            if (this.puzzleRush.lives <= 0) {
+              this._finishPuzzleRush('Você perdeu todas as 3 vidas!');
+              return;
+            }
+          } else {
+            showToast(res.message || 'Lance incorreto. Tente outra combinação!', 'error');
+          }
+          this.board.setState(p.state, { animate: false });
+          return;
+        }
+
+        sound.playForMove(move);
+        if (res.nextState) {
+          p.state = res.nextState;
+          this.board.setState(res.nextState, { animate: true });
+          this._renderMovesList(res.nextState.history || []);
+        }
+
+        if (res.solved) {
+          p.solved = true;
+          this.board.setInteractive(false);
+          sound.playVictory();
+          launchNeonConfetti(32);
+          emitArenaEvent('PUZZLE_SOLVED', 1);
+
+          if (this.puzzleRush?.active) {
+            this.puzzleRush.score += 1;
+            this._renderRushBanner();
+            showToast(`✅ Puzzle resolvido! Score: ${this.puzzleRush.score}`, 'success', 1400);
+            setTimeout(() => {
+              if (this.puzzleRush?.active) {
+                this.startPuzzleChallenge('ALL', this.puzzleRush.variant);
+              }
+            }, 650);
+          } else {
+            const coins = res.coinsEarned ? ` (+${res.coinsEarned} 🪙)` : '';
+            showToast(`🎯 Puzzle resolvido!${coins}`, 'gold');
+            this._renderPuzzleHud(res.explanation);
+            this.lobby.refreshProfile();
+          }
+        } else {
+          p.stepIndex = res.nextStepIndex ?? p.stepIndex + 1;
+          if (res.opponentReply) {
+            setTimeout(() => sound.playForMove(res.opponentReply), 180);
+          }
+          this._renderPuzzleHud();
+        }
+      } catch (err) {
+        sound.playIllegal();
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
+    if (this.sessionType === 'LAN' && this.lanSession) {
+      try {
+        sound.playForMove(move);
+        await api.makeRoomMove(this.lanSession.code, {
+          playerToken: this.lanSession.playerToken,
+          from: move.from,
+          to: move.to,
+          path: move.path,
+        });
+      } catch (err) {
+        sound.playIllegal();
+        showToast(err.message, 'error');
+        if (this.lanSession.room?.state) {
+          this.board.setState(this.lanSession.room.state, { animate: false });
+        }
+      }
+    }
+  }
+
+  async requestHint() {
+    if (this.sessionType === 'GAME' && this.gameSession) {
+      try {
+        const hint = await api.getHint(this.gameSession.gameId);
+        sound.playHint();
+        this.board.setCoachArrows(hint.arrows || []);
+        this._renderEvalBar(hint.evalCp ?? 0, hint.winPct ?? 50);
+        this._renderCoachHud({
+          ...this.gameSession.coach,
+          ...hint,
+          classification: 'BEST',
+        });
+        showToast(`Dica: ${hint.bestMove?.notation || 'Veja a seta verde'}`, 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    } else if (this.sessionType === 'PUZZLE' && this.puzzleSession) {
+      try {
+        const hint = await api.getPuzzleHint(this.puzzleSession.puzzle.id);
+        sound.playHint();
+        if (Array.isArray(hint.arrows)) {
+          this.board.setCoachArrows(hint.arrows);
+        }
+        showToast(hint.hint || this.puzzleSession.puzzle.hint || 'Veja a seta verde no tabuleiro!', 'gold', 4500);
+      } catch {
+        sound.playHint();
+        showToast(this.puzzleSession.puzzle.hint || 'Procure um sacrifício que force captura pela Lei da Maioria!', 'gold', 4500);
+      }
+    }
+  }
+
+  async toggleCoachPanel() {
+    if (!this.gameSession) return;
+    const nextEnabled = !this.gameSession.coachVisible;
+    try {
+      await api.toggleCoach(this.gameSession.gameId, nextEnabled);
+    } catch {
+      // Keep local toggle responsive even if game already finished
+    }
+    this.gameSession.coachVisible = nextEnabled;
+    if (this.gameSession.coach) {
+      this.gameSession.coach.enabled = nextEnabled;
+    }
+    this.board.setCoachArrows(this.gameSession.coachVisible ? this.gameSession.coach?.arrows || [] : []);
+    this._configureArenaToolbar();
+    showToast(
+      this.gameSession.coachVisible ? 'Setas do Coach ativadas!' : 'Setas do Coach ocultadas.',
+      'info'
+    );
+  }
+
+  async resignCurrentGame() {
+    if (this.sessionType !== 'GAME' || !this.gameSession) return;
+    const ok = await confirmAction({
+      title: 'Abandonar Partida',
+      message: 'Tem certeza que deseja desistir desta partida?',
+      confirmLabel: 'Desistir',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.resignGame(this.gameSession.gameId);
+      this._handleGameOver(res);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  // =========================================================================
+  // REPLAY STEPPING & NOTATION COPY
+  // =========================================================================
+  _getActiveHistory() {
+    if (this.sessionType === 'REPLAY') return this.replayGame?.moves || [];
+    if (this.sessionType === 'GAME') return this.gameSession?.state?.history || [];
+    if (this.sessionType === 'LAN') return this.lanSession?.room?.state?.history || [];
+    if (this.sessionType === 'PUZZLE') return this.puzzleSession?.state?.history || [];
+    return [];
+  }
+
+  _getActiveVariant() {
+    if (this.sessionType === 'REPLAY') return this.replayGame?.variant || 'BRAZILIAN';
+    if (this.sessionType === 'GAME') return this.gameSession?.variant || 'BRAZILIAN';
+    if (this.sessionType === 'LAN') return this.lanSession?.room?.variant || 'BRAZILIAN';
+    return 'BRAZILIAN';
+  }
+
+  jumpToPly(ply) {
+    const history = this._getActiveHistory();
+    if (!history.length && ply !== 0) return;
+
+    if (ply === null && this.sessionType !== 'REPLAY') {
+      this.replayPly = null;
+      const liveState =
+        this.sessionType === 'GAME'
+          ? this.gameSession?.state
+          : this.sessionType === 'LAN'
+            ? this.lanSession?.room?.state
+            : this.puzzleSession?.state;
+      if (liveState) {
+        this.board.setState(liveState, { animate: false });
+        this.board.setInteractive(liveState.status === 'IN_PROGRESS');
+      }
+      this._renderMovesList(history);
+      return;
+    }
+
+    const clamped = ply === null ? history.length : Math.max(0, Math.min(ply, history.length));
+    this.replayPly = clamped;
+    const initBoard = this.sessionType === 'PUZZLE' ? this.puzzleSession?.initialBoard || null : null;
+    const snap = buildReplayState(history, clamped, this._getActiveVariant(), initBoard);
+    this.board.setState(snap, { animate: false });
+    this.board.setInteractive(false);
+    this._renderMovesList(history);
+  }
+
+  stepPly(delta) {
+    const history = this._getActiveHistory();
+    if (!history.length) return;
+    const base = this.replayPly === null ? history.length : this.replayPly;
+    const next = Math.max(0, Math.min(history.length, base + delta));
+    if (next === history.length && this.sessionType !== 'REPLAY') {
+      this.jumpToPly(null);
+    } else {
+      this.jumpToPly(next);
+    }
+  }
+
+  copyMovesNotation() {
+    const history = this._getActiveHistory();
+    if (!history.length) {
+      showToast('Ainda não há lances para copiar.', 'info');
+      return;
+    }
+    const text = history.map((m, i) => `${Math.floor(i / 2) + 1}.${i % 2 === 0 ? '' : '..'} ${m.notation}`).join(' ');
+    navigator.clipboard?.writeText(text).catch(() => {});
+    showToast('Notação da partida copiada!', 'success');
+  }
+
+  // =========================================================================
+  // CLOCKS (60fps RAF)
+  // =========================================================================
+  _syncClockState(clocks) {
+    if (!clocks) return;
+    this.clockSync = {
+      wMs: clocks.wMs ?? null,
+      bMs: clocks.bMs ?? null,
+      active: clocks.active ?? null,
+      syncedAt: performance.now(),
+    };
+    this._updateClockDom();
+  }
+
+  _startClockLoop() {
+    if (this.clockRafId) cancelAnimationFrame(this.clockRafId);
+    const loop = () => {
+      this._updateClockDom();
+      this.clockRafId = requestAnimationFrame(loop);
+    };
+    this.clockRafId = requestAnimationFrame(loop);
+  }
+
+  _updateClockDom() {
+    const { wMs, bMs, active, syncedAt } = this.clockSync;
+    const elapsed = active ? Math.max(0, performance.now() - syncedAt) : 0;
+    const curW = wMs === null ? null : active === 'w' ? Math.max(0, wMs - elapsed) : wMs;
+    const curB = bMs === null ? null : active === 'b' ? Math.max(0, bMs - elapsed) : bMs;
+
+    const wEl = document.querySelector('[data-clock-color="w"]');
+    const bEl = document.querySelector('[data-clock-color="b"]');
+
+    if (wEl) {
+      wEl.textContent = formatClock(curW);
+      wEl.classList.toggle('active', active === 'w');
+      wEl.classList.toggle('low-time', curW !== null && curW <= 10000);
+    }
+    if (bEl) {
+      bEl.textContent = formatClock(curB);
+      bEl.classList.toggle('active', active === 'b');
+      bEl.classList.toggle('low-time', curB !== null && curB <= 10000);
+    }
+
+    if (active === 'w' && curW !== null && curW <= 10000 && curW > 0) {
+      const sec = Math.ceil(curW / 1000);
+      if (this.lastTickSecond.w !== sec) {
+        this.lastTickSecond.w = sec;
+        sound.playTick();
+      }
+    }
+    if (active === 'b' && curB !== null && curB <= 10000 && curB > 0) {
+      const sec = Math.ceil(curB / 1000);
+      if (this.lastTickSecond.b !== sec) {
+        this.lastTickSecond.b = sec;
+        sound.playTick();
+      }
+    }
+  }
+
+  // =========================================================================
+  // UI RENDERING HELPERS
+  // =========================================================================
+  _configureArenaToolbar() {
+    const isGame = this.sessionType === 'GAME';
+    const isPuzzle = this.sessionType === 'PUZZLE';
+    const isLan = this.sessionType === 'LAN';
+
+    document.getElementById('btn-hint')?.classList.toggle('hidden', !isGame && !isPuzzle);
+    document.getElementById('btn-toggle-coach-arena')?.classList.toggle('hidden', !isGame);
+    document.getElementById('btn-resign')?.classList.toggle('hidden', !isGame);
+    document.getElementById('btn-next-puzzle')?.classList.toggle('hidden', !isPuzzle || Boolean(this.puzzleRush?.active));
+    document.getElementById('btn-lan-rematch')?.classList.toggle('hidden', !isLan);
+
+    const coachBtn = document.getElementById('btn-toggle-coach-arena');
+    if (coachBtn && this.gameSession) {
+      coachBtn.classList.toggle('active', Boolean(this.gameSession.coachVisible));
+    }
+
+    document.getElementById('lan-room-banner')?.classList.toggle('hidden', !isLan);
+    document.getElementById('mode-rush-banner')?.classList.toggle(
+      'hidden',
+      !(this.bossRush || this.puzzleRush?.active)
+    );
+  }
+
+  _renderVariantBadge(variant, mode) {
+    const box = document.getElementById('variant-badge-box');
+    if (!box) return;
+    box.classList.remove('hidden');
+    const isBr = variant !== 'CLASSIC';
+    box.innerHTML = `
+      <div style="font-size:11px;font-weight:800;color:var(--neon-purple);text-transform:uppercase;">
+        ${isBr ? '🇧🇷 Damas Brasileiras (8×8)' : '🇺🇸 Damas Clássicas (8×8)'} • ${escapeHtml(mode || '')}
+      </div>
+      <div style="font-size:11px;color:var(--text-secondary);">
+        ${isBr ? 'Lei da maioria • Dama voadora • Captura p/ trás' : 'Dama curta • Captura p/ frente • Promoção imediata'}
+      </div>
+    `;
+  }
+
+  _renderRushBanner() {
+    const el = document.getElementById('mode-rush-banner');
+    if (!el) return;
+
+    if (this.bossRush) {
+      el.classList.remove('hidden');
+      const stage = this.bossRush.stage || 1;
+      const total = this.bossRush.totalStages || 5;
+      const maxLives = this.bossRush.maxLives || 3;
+      const lives = this.bossRush.lives ?? maxLives;
+      const pct = Math.round(((stage - 1) / total) * 100);
+      el.innerHTML = `
+        <div style="flex:1;min-width:160px;">
+          <div class="banner-label">👹 Boss Rush • Estágio ${stage}/${total}</div>
+          <div class="progress-track" style="margin-top:5px;">
+            <div class="progress-fill" style="width:${pct}%;"></div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;font-weight:800;">
+          <span>${'❤️'.repeat(Math.max(0, lives))}${'🖤'.repeat(Math.max(0, maxLives - lives))}</span>
+          <span style="color:var(--royal-gold);font-family:var(--font-mono);">+${this.bossRush.accumulatedCoins || 0} 🪙</span>
+        </div>
+      `;
+      return;
+    }
+
+    if (this.puzzleRush?.active) {
+      el.classList.remove('hidden');
+      const min = Math.floor(this.puzzleRush.remainingSec / 60);
+      const sec = this.puzzleRush.remainingSec % 60;
+      const lives = this.puzzleRush.lives;
+      el.innerHTML = `
+        <div>
+          <div class="banner-label">🔥 Puzzle Rush Sobrevivência</div>
+          <div style="font-size:13px;font-weight:800;color:var(--neon-cyan);">Score: ${this.puzzleRush.score} resolvidos</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px;font-family:var(--font-mono);font-size:16px;font-weight:900;">
+          <span>${'❤️'.repeat(Math.max(0, lives))}${'🖤'.repeat(Math.max(0, 3 - lives))}</span>
+          <span style="color:${this.puzzleRush.remainingSec <= 15 ? 'var(--danger)' : 'var(--royal-gold)'};">
+            ⏱️ ${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}
+          </span>
+        </div>
+      `;
+      return;
+    }
+
+    el.classList.add('hidden');
+  }
+
+  _renderLanBanner(customStatus = null) {
+    if (!this.lanSession) return;
+    const banner = document.getElementById('lan-room-banner');
+    const codeEl = document.getElementById('lan-banner-code');
+    const statusEl = document.getElementById('lan-banner-status');
+    banner?.classList.remove('hidden');
+    if (codeEl) codeEl.textContent = this.lanSession.code || '------';
+    if (statusEl) {
+      const st = this.lanSession.room?.status;
+      statusEl.innerHTML =
+        customStatus ||
+        (st === 'WAITING'
+          ? '<span class="lan-waiting-dot"></span> Aguardando adversário na rede LAN...'
+          : '🟢 Conectado em tempo real');
+    }
+  }
+
+  _showBotBubble(reaction) {
+    const bubble = document.getElementById('bot-reaction-bubble');
+    if (!bubble || !reaction?.text) return;
+    const mood = reaction.mood || 'CONFIDENT';
+    bubble.className = `bot-bubble anim-bubble-in mood-${mood}`;
+    bubble.innerHTML = `
+      <span class="bot-bubble-mood">${MOOD_ICONS[mood] || '🤖'}</span>
+      <span>${escapeHtml(reaction.text)}</span>
+    `;
+  }
+
+  _hideBotBubble() {
+    document.getElementById('bot-reaction-bubble')?.classList.add('hidden');
+  }
+
+  renderPlayerBars() {
+    const topEl = document.getElementById('player-bar-top');
+    const botEl = document.getElementById('player-bar-bottom');
+    if (!topEl || !botEl) return;
+
+    const flipped = this.board.flipped;
+    const topColor = flipped ? 'w' : 'b';
+    const bottomColor = flipped ? 'b' : 'w';
+
+    const state =
+      this.sessionType === 'GAME'
+        ? this.gameSession?.state
+        : this.sessionType === 'LAN'
+          ? this.lanSession?.room?.state
+          : this.sessionType === 'PUZZLE'
+            ? this.puzzleSession?.state
+            : buildReplayState(this.replayGame?.moves || [], this.replayPly ?? 0, this._getActiveVariant());
+
+    const activeTurn = state?.status === 'IN_PROGRESS' ? state.turn : null;
+    const counts = this._countPieces(state?.board || []);
+
+    const getPlayerMeta = (color) => {
+      if (this.sessionType === 'GAME' && this.gameSession) {
+        const isHuman = color === this.gameSession.playerColor;
+        return {
+          name: isHuman ? this.lobby.profile?.username || 'Você' : this.gameSession.bot?.name || 'Bot IA',
+          elo: isHuman ? this.lobby.profile?.eloRating || 1200 : this.gameSession.bot?.elo || 1200,
+          avatar: isHuman ? '⛀' : '🤖',
+        };
+      }
+      if (this.sessionType === 'LAN' && this.lanSession) {
+        const r = this.lanSession.room;
+        const isMe = color === this.lanSession.playerColor;
+        const slotName = r.players?.[color]?.name;
+        return {
+          name: isMe ? 'Você' : slotName || (color === (r.hostColor || 'w') ? r.hostName || 'Host' : r.guestName || 'Convidado'),
+          elo: 'LAN',
+          avatar: color === 'w' ? '⚪' : '🟣',
+        };
+      }
+      if (this.sessionType === 'PUZZLE' && this.puzzleSession) {
+        const isMe = color === this.puzzleSession.puzzle.playerColor;
+        return {
+          name: isMe ? 'Você (Desafiante)' : 'Posição Tática',
+          elo: this.puzzleSession.puzzle.rating || 1200,
+          avatar: isMe ? '🎯' : '🧩',
+        };
+      }
+      const pColor = this.replayGame?.playerColor || 'w';
+      const isHuman = color === pColor;
+      return {
+        name: isHuman ? this.lobby.profile?.username || 'Você' : this.replayGame?.opponent_name || this.replayGame?.opponentName || 'Oponente',
+        elo: isHuman ? '' : this.replayGame?.opponent_elo || this.replayGame?.opponentElo || '',
+        avatar: color === 'w' ? '⚪' : '🟣',
+      };
+    };
+
+    const renderBar = (el, color) => {
+      const meta = getPlayerMeta(color);
+      const isTurn = activeTurn === color;
+      el.className = `player-bar ${isTurn ? 'active-player' : ''}`;
+      const c = color === 'w' ? counts.w : counts.b;
+      el.innerHTML = `
+        <div class="player-info">
+          <div class="player-avatar">${meta.avatar}</div>
+          <div style="min-width:0;">
+            <div class="player-name">${escapeHtml(meta.name)} ${color === 'w' ? '(Brancas)' : '(Pretas)'}</div>
+            <div class="player-meta">${meta.elo ? `${escapeHtml(meta.elo)} • ` : ''}Pedras: ${c.men} • Damas: ${c.queens}</div>
+          </div>
+        </div>
+        <div class="clock-box ${isTurn ? 'active' : ''}" data-clock-color="${color}">
+          ${this.sessionType === 'GAME' || this.sessionType === 'LAN' ? formatClock(this.clockSync[`${color}Ms`]) : '—'}
+        </div>
+      `;
+    };
+
+    renderBar(topEl, topColor);
+    renderBar(botEl, bottomColor);
+  }
+
+  _countPieces(board) {
+    const res = { w: { men: 0, queens: 0 }, b: { men: 0, queens: 0 } };
+    for (const p of board) {
+      if (p === 'w') res.w.men += 1;
+      else if (p === 'W') res.w.queens += 1;
+      else if (p === 'b') res.b.men += 1;
+      else if (p === 'B') res.b.queens += 1;
+    }
+    return res;
+  }
+
+  _renderEvalBar(evalCp = 0, winPct = 50) {
+    const whiteBar = document.getElementById('eval-bar-white');
+    const txtTop = document.getElementById('eval-text-top');
+    const txtBot = document.getElementById('eval-text-bottom');
+    if (!whiteBar) return;
+
+    const clampedPct = Math.max(5, Math.min(95, Number(winPct ?? 50)));
+    whiteBar.style.height = `${clampedPct}%`;
+    const score = (Number(evalCp || 0) / 100).toFixed(1);
+    const label = Number(evalCp || 0) > 0 ? `+${score}` : score;
+
+    if (Number(evalCp || 0) >= 0) {
+      if (txtBot) txtBot.textContent = label;
+      if (txtTop) txtTop.textContent = '';
+    } else {
+      if (txtTop) txtTop.textContent = label;
+      if (txtBot) txtBot.textContent = '';
+    }
+  }
+
+  _renderCoachHud(coach) {
+    const card = document.getElementById('coach-hud-card');
+    if (!card) return;
+
+    const cls = coach?.classification;
+    const meta = cls ? CLASSIFICATION_META[cls] : null;
+    const cpLoss = coach?.cpLoss !== undefined ? `${Math.round(coach.cpLoss)} cp perdidos` : '';
+
+    card.innerHTML = `
+      <div class="coach-header">
+        <span style="font-size:14px;font-weight:800;">🧠 Coach IA de Damas</span>
+        ${
+          meta
+            ? `<span class="coach-badge badge-${cls} ${cls === 'BRILLIANT' ? 'anim-badge-brilliant' : ''}">
+                 ${meta.symbol} ${escapeHtml(meta.label)}
+               </span>`
+            : `<span style="font-size:11px;color:var(--text-secondary);">Analisando...</span>`
+        }
+      </div>
+      <div class="coach-explanation">
+        ${escapeHtml(
+          coach?.explanation ||
+            'Faça um lance para receber análise posicional, alertas de Lei da Maioria e setas táticas.'
+        )}
+      </div>
+      ${
+        cpLoss
+          ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-secondary);display:flex;justify-content:space-between;">
+               <span>Precisão do lance: ${cpLoss}</span>
+               <span>Win%: ${Number(coach?.winPct ?? 50).toFixed(1)}%</span>
+             </div>`
+          : ''
+      }
+    `;
+  }
+
+  _renderPuzzleHud(solvedExplanation = null) {
+    const card = document.getElementById('coach-hud-card');
+    if (!card || !this.puzzleSession) return;
+    const p = this.puzzleSession.puzzle;
+    card.innerHTML = `
+      <div class="coach-header">
+        <span style="font-size:14px;font-weight:800;">🧩 ${escapeHtml(p.title || 'Desafio Tático')}</span>
+        <span class="elo-badge">${p.rating || 1200}</span>
+      </div>
+      <div style="font-size:12px;color:var(--text-secondary);">
+        Tema: <strong style="color:var(--neon-cyan);">${escapeHtml(p.theme || 'TÁTICA')}</strong> •
+        Passo ${Math.min(this.puzzleSession.stepIndex + 1, p.totalSteps || 1)}/${p.totalSteps || 1}
+      </div>
+      <div class="coach-explanation">
+        ${escapeHtml(
+          solvedExplanation ||
+            (this.puzzleSession.solved
+              ? 'Combinação completa com sucesso!'
+              : 'Encontre a sequência vencedora para o jogador da vez. Use "💡 Dica" se precisar.')
+        )}
+      </div>
+    `;
+  }
+
+  _renderLanHud() {
+    const card = document.getElementById('coach-hud-card');
+    if (!card || !this.lanSession) return;
+    card.innerHTML = `
+      <div class="coach-header">
+        <span style="font-size:14px;font-weight:800;">🌐 Sala LAN ${escapeHtml(this.lanSession.code)}</span>
+        <span class="elo-badge">SSE Tempo Real</span>
+      </div>
+      <div class="coach-explanation">
+        Você está jogando com as peças <strong>${this.lanSession.playerColor === 'w' ? 'Brancas' : 'Pretas'}</strong>.
+        Compartilhe o código acima com seu oponente na rede local.
+      </div>
+    `;
+  }
+
+  _renderReplayHud() {
+    const card = document.getElementById('coach-hud-card');
+    if (!card || !this.replayGame) return;
+    const g = this.replayGame;
+    card.innerHTML = `
+      <div class="coach-header">
+        <span style="font-size:14px;font-weight:800;">🔍 Modo Replay</span>
+        <span class="elo-badge">${escapeHtml(g.result || '')}</span>
+      </div>
+      <div class="coach-explanation">
+        Adversário: <strong>${escapeHtml(g.opponent_name || g.opponentName || 'Bot')}</strong> •
+        Use os controles abaixo ou as setas <strong>← / →</strong> do teclado para navegar lance a lance.
+      </div>
+    `;
+  }
+
+  _renderMovesList(history = []) {
+    const listEl = document.getElementById('moves-list-scroll');
+    if (!listEl) return;
+
+    if (!history.length) {
+      listEl.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:8px;">Nenhum lance executado ainda.</div>`;
+      return;
+    }
+
+    const activePly = this.replayPly === null ? history.length : this.replayPly;
+    let html = '';
+    for (let i = 0; i < history.length; i += 2) {
+      const num = Math.floor(i / 2) + 1;
+      const wMove = history[i];
+      const bMove = history[i + 1];
+      const wPly = i + 1;
+      const bPly = i + 2;
+
+      html += `
+        <div class="move-row">
+          <div class="move-num">${num}.</div>
+          <div class="move-cell ${activePly === wPly ? 'active' : ''}" data-ply="${wPly}">
+            <span>${escapeHtml(wMove.notation || '')}</span>
+            ${wMove.promoted ? '<span>👑</span>' : ''}
+          </div>
+          ${
+            bMove
+              ? `<div class="move-cell ${activePly === bPly ? 'active' : ''}" data-ply="${bPly}">
+                   <span>${escapeHtml(bMove.notation || '')}</span>
+                   ${bMove.promoted ? '<span>👑</span>' : ''}
+                 </div>`
+              : `<div></div>`
+          }
+        </div>
+      `;
+    }
+
+    listEl.innerHTML = html;
+    listEl.querySelectorAll('.move-cell[data-ply]').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const ply = Number(cell.dataset.ply);
+        if (ply === history.length && this.sessionType !== 'REPLAY') {
+          this.jumpToPly(null);
+        } else {
+          this.jumpToPly(ply);
+        }
+      });
+    });
+
+    if (this.replayPly === null) {
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new RoyalCheckersApp();
+});

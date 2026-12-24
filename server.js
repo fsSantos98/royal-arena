@@ -6,6 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAppServer as createPokerServer } from './poker/src/server.js';
 import { createAppServer as createChessServer } from './chess/src/server.js';
 import { closeDb as closeChessDb } from './chess/src/server/db.js';
+import { createAppServer as createCheckersServer } from './checkers/src/server.js';
+import { closeDb as closeCheckersDb } from './checkers/src/server/db.js';
 import { handleArenaApi } from './arena/arenaRouter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,6 +29,7 @@ function getLanUrls(port) {
 export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
   const pokerServer = createPokerServer();
   const chessServer = createChessServer({ port });
+  const checkersServer = createCheckersServer({ port });
 
   const server = http.createServer((req, res) => {
     const rawUrl = req.url || '/';
@@ -45,6 +48,10 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
       res.writeHead(302, { Location: '/chess/' });
       return res.end();
     }
+    if (rawUrl === '/checkers') {
+      res.writeHead(302, { Location: '/checkers/' });
+      return res.end();
+    }
 
     if (rawUrl.startsWith('/poker/')) {
       req.url = rawUrl.slice('/poker'.length) || '/';
@@ -54,6 +61,11 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
     if (rawUrl.startsWith('/chess/')) {
       req.url = rawUrl.slice('/chess'.length) || '/';
       return chessServer.emit('request', req, res);
+    }
+
+    if (rawUrl.startsWith('/checkers/')) {
+      req.url = rawUrl.slice('/checkers'.length) || '/';
+      return checkersServer.emit('request', req, res);
     }
 
     if (rawUrl === '/' || rawUrl === '/index.html') {
@@ -73,20 +85,22 @@ export function startUnifiedServer(port = Number(process.env.PORT || 3000)) {
   const server = createUnifiedServer(port);
   server.listen(port, '0.0.0.0', () => {
     const urls = getLanUrls(port);
-    console.log('====================================================');
-    console.log('  ROYAL STRATEGY ARENA — Poker & Chess (Node.js v24)');
-    console.log('====================================================');
-    console.log(`Portal Hub : ${urls[0]}/`);
-    console.log(`Poker GTO  : ${urls[0]}/poker/`);
-    console.log(`Chess GM   : ${urls[0]}/chess/`);
+    console.log('===========================================================');
+    console.log('  ROYAL STRATEGY ARENA — Poker, Chess & Checkers (Node 24)');
+    console.log('===========================================================');
+    console.log(`Portal Hub   : ${urls[0]}/`);
+    console.log(`Poker GTO    : ${urls[0]}/poker/`);
+    console.log(`Chess GM     : ${urls[0]}/chess/`);
+    console.log(`Checkers Pro : ${urls[0]}/checkers/`);
     if (urls.length > 1) {
-      console.log(`LAN Access : ${urls.slice(1).join(' | ')}`);
+      console.log(`LAN Access   : ${urls.slice(1).join(' | ')}`);
     }
   });
 
   const shutdown = () => {
     server.close(() => {
       closeChessDb();
+      closeCheckersDb();
       process.exit(0);
     });
   };

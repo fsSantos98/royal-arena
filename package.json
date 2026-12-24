@@ -11,8 +11,10 @@
     "start": "node server.js",
     "start:poker": "node poker/src/server.js",
     "start:chess": "node chess/src/server.js",
-    "test": "node --test poker/tests/*.test.js chess/tests/*.test.js tests/*.test.js",
+    "start:checkers": "node checkers/src/server.js",
+    "test": "node --test poker/tests/*.test.js chess/tests/*.test.js checkers/tests/*.test.js tests/*.test.js",
     "test:poker": "node --test poker/tests/*.test.js",
-    "test:chess": "node --test chess/tests/*.test.js"
+    "test:chess": "node --test chess/tests/*.test.js",
+    "test:checkers": "node --test checkers/tests/*.test.js"
   }
 }

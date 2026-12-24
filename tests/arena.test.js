@@ -9,8 +9,8 @@ describe('Arena Hub v3: Ranks, Missions, Achievements & Chess960', () => {
     const store = new ArenaStore(':memory:');
     const init = store.getSummary();
     assert.equal(init.profile.rank.name, 'Bronze');
-    assert.equal(init.missions.length, 3);
-    assert.equal(init.achievements.length, 8);
+    assert.equal(init.missions.length, 4);
+    assert.equal(init.achievements.length, 9);
 
     const updated = store.updateProfile({ nickname: 'Tubarão', avatar: '🦈', title: 'Rei do Blefe' });
     assert.equal(updated.profile.nickname, 'Tubarão');

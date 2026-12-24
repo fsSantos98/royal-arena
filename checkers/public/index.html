@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-board-theme="cyber">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Royal Checkers Arena — Damas Brasileiras &amp; Coach IA</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><radialGradient id='g' cx='35%25' cy='30%25'><stop offset='0%25' stop-color='%2300f5d4'/><stop offset='100%25' stop-color='%230f172a'/></radialGradient></defs><circle cx='50' cy='50' r='44' fill='url(%23g)' stroke='%23f5c451' stroke-width='7'/><path d='M28 60 L34 36 L50 48 L66 36 L72 60 Z' fill='%23f5c451'/></svg>" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/animations.css" />
+</head>
+<body>
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <div id="brand-home" class="brand" title="Voltar ao Lobby">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="24" height="24">
+          <circle cx="20" cy="20" r="17" fill="#0d1322" stroke="#00f5d4" stroke-width="2.5"/>
+          <circle cx="20" cy="20" r="12" fill="none" stroke="#f5c451" stroke-width="1.5" opacity="0.8"/>
+          <path d="M12 24 L14.5 14 L20 19 L25.5 14 L28 24 Z" fill="#f5c451"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Royal Checkers Arena</h1>
+        <span>Damas &amp; Coach IA</span>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="Modos de Jogo">
+      <button class="nav-tab active" data-nav="duel" type="button">⚔️ Duelo / Coach</button>
+      <button class="nav-tab" data-nav="boss" type="button">👹 Boss Rush</button>
+      <button class="nav-tab" data-nav="puzzles" type="button">🧩 Puzzles</button>
+      <button class="nav-tab" data-nav="tournaments" type="button">🏆 Torneios</button>
+      <button class="nav-tab" data-nav="history" type="button">📜 Histórico</button>
+      <button class="nav-tab" data-nav="lan" type="button">🌐 LAN</button>
+    </nav>
+
+    <div class="topbar-right">
+      <a href="/" class="icon-btn hub-btn" title="Voltar ao Portal Hub">🏠 Hub</a>
+
+      <div class="profile-pill" title="Perfil da Arena">
+        <span id="top-username" class="pill-username">Player</span>
+        <span id="top-elo" class="pill-stat pill-elo">1200 ELO</span>
+        <span id="top-coins" class="pill-stat pill-coins">1000 🪙</span>
+        <span id="top-lvl" class="pill-stat pill-lvl">Nv 1</span>
+      </div>
+
+      <select id="board-theme-select" class="select-styled" title="Tema do Tabuleiro" aria-label="Tema do Tabuleiro">
+        <option value="cyber">⚡ Cyber Neon</option>
+        <option value="wood">🪵 Madeira Nobre</option>
+        <option value="emerald">💎 Esmeralda</option>
+        <option value="slate">🩶 Slate</option>
+      </select>
+
+      <button id="btn-music-toggle" class="icon-btn" type="button" title="Música Synthwave / Lo-Fi">
+        🎵 Lo-Fi
+      </button>
+
+      <button id="btn-sound-mute" class="icon-btn active" type="button" title="Ativar/Mutar Som (M)">
+        🔊 Som
+      </button>
+    </div>
+  </header>
+
+  <main class="main-wrapper">
+    <!-- LOBBY VIEW -->
+    <section id="lobby-view" class="lobby-grid">
+      <aside id="profile-card-container"></aside>
+      <div id="lobby-tab-content"></div>
+    </section>
+
+    <!-- ARENA VIEW -->
+    <section id="arena-view" class="hidden">
+      <div class="arena-layout">
+        <!-- Vertical Evaluation Bar -->
+        <div class="eval-bar-container" title="Avaliação da Engine (Brancas vs Pretas)">
+          <span id="eval-text-top" class="eval-bar-text top"></span>
+          <div id="eval-bar-white" class="eval-bar-white" style="height: 50%;"></div>
+          <span id="eval-text-bottom" class="eval-bar-text bottom">0.0</span>
+        </div>
+
+        <!-- Center Board Column -->
+        <div class="board-column">
+          <!-- LAN Room Banner -->
+          <div id="lan-room-banner" class="hidden glass-panel-neon arena-banner">
+            <div>
+              <div class="banner-label">Sala Multiplayer LAN</div>
+              <div id="lan-banner-status" class="banner-status">Conectado</div>
+            </div>
+            <div id="lan-banner-code" class="room-code-big">------</div>
+          </div>
+
+          <!-- Mode Rush Banner (Puzzle Rush / Boss Rush) -->
+          <div id="mode-rush-banner" class="hidden glass-panel-neon arena-banner"></div>
+
+          <!-- Bot Reaction Bubble -->
+          <div id="bot-reaction-bubble" class="bot-bubble hidden" aria-live="polite"></div>
+
+          <!-- Top Player Bar -->
+          <div id="player-bar-top" class="player-bar"></div>
+
+          <!-- 8x8 Interactive Board -->
+          <div class="board-frame">
+            <div id="checkers-board-container" class="board-wrapper"></div>
+          </div>
+
+          <!-- Bottom Player Bar -->
+          <div id="player-bar-bottom" class="player-bar"></div>
+
+          <!-- Board Action Toolbar -->
+          <div class="board-toolbar">
+            <div class="toolbar-group">
+              <button id="btn-back-lobby" class="btn btn-ghost btn-sm" type="button">🏠 Lobby</button>
+              <button id="btn-flip-board" class="btn btn-ghost btn-sm" type="button" title="Inverter Tabuleiro (F)">🔄 Flip</button>
+              <button id="btn-hint" class="btn btn-primary btn-sm hidden" type="button" title="Dica do Coach (H)">💡 Dica</button>
+              <button id="btn-toggle-coach-arena" class="btn btn-ghost btn-sm hidden" type="button">🧠 Coach</button>
+            </div>
+            <div class="toolbar-group">
+              <button id="btn-next-puzzle" class="btn btn-purple btn-sm hidden" type="button">⚡ Próximo Puzzle</button>
+              <button id="btn-lan-rematch" class="btn btn-primary btn-sm hidden" type="button">🔄 Revanche LAN</button>
+              <button id="btn-resign" class="btn btn-danger btn-sm hidden" type="button">🏳️ Desistir</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right HUD Sidebar -->
+        <aside class="arena-sidebar">
+          <div id="variant-badge-box" class="variant-badge hidden"></div>
+
+          <div id="coach-hud-card" class="glass-panel coach-card"></div>
+
+          <div class="glass-panel moves-card">
+            <div class="section-header" style="margin-bottom:4px;">
+              <h3 style="font-size:14px;font-weight:800;">📋 Lances da Partida</h3>
+              <button id="btn-copy-pdn" class="btn btn-ghost btn-sm" type="button" style="padding:4px 8px;font-size:11px;">📋 Copiar</button>
+            </div>
+            <div id="moves-list-scroll" class="moves-scroll"></div>
+            <div class="replay-controls">
+              <button id="btn-rep-start" class="icon-btn" type="button" title="Início">|&lt;</button>
+              <button id="btn-rep-prev" class="icon-btn" type="button" title="Anterior (←)">&lt;</button>
+              <button id="btn-rep-next" class="icon-btn" type="button" title="Próximo (→)">&gt;</button>
+              <button id="btn-rep-end" class="icon-btn" type="button" title="Lance Atual">&gt;|</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

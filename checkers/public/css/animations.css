@@ -1,0 +1,253 @@
+/* ==========================================================================
+   Royal Checkers Arena — Animations & Micro-interactions (60fps GPU-friendly)
+   ========================================================================== */
+
+@keyframes pulseMandatory {
+  0%, 100% {
+    box-shadow: inset 0 0 18px rgba(245, 158, 11, 0.85), 0 0 16px rgba(245, 158, 11, 0.6);
+    background-color: rgba(245, 158, 11, 0.35);
+  }
+  50% {
+    box-shadow: inset 0 0 28px rgba(251, 191, 36, 1), 0 0 24px rgba(245, 158, 11, 0.9);
+    background-color: rgba(245, 158, 11, 0.6);
+  }
+}
+
+@keyframes pulseClockDanger {
+  0%, 100% {
+    border-color: rgba(239, 68, 68, 0.85);
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.45);
+  }
+  50% {
+    border-color: rgba(255, 100, 100, 1);
+    box-shadow: 0 0 24px rgba(239, 68, 68, 0.85);
+  }
+}
+
+@keyframes neonBreath {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(0, 245, 212, 0.25), inset 0 0 8px rgba(0, 245, 212, 0.08);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(0, 245, 212, 0.55), inset 0 0 14px rgba(0, 245, 212, 0.16);
+  }
+}
+
+@keyframes crownGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px rgba(245, 196, 81, 0.7));
+    transform: scale(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(250, 204, 21, 1));
+    transform: scale(1.06);
+  }
+}
+
+@keyframes crownBurst {
+  0% {
+    transform: scale(0.55) rotate(-18deg);
+    filter: drop-shadow(0 0 22px #facc15) brightness(1.8);
+  }
+  55% {
+    transform: scale(1.22) rotate(8deg);
+    filter: drop-shadow(0 0 28px #00f5d4) brightness(1.4);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: drop-shadow(0 0 6px rgba(245, 196, 81, 0.75)) brightness(1);
+  }
+}
+
+@keyframes piecePopIn {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.7;
+  }
+  65% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes pieceHop {
+  0% {
+    transform: scale(1) translateY(0);
+  }
+  45% {
+    transform: scale(1.14) translateY(-10%);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes captureBurst {
+  0% {
+    transform: scale(0.4);
+    opacity: 0.95;
+  }
+  70% {
+    transform: scale(1.35);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+@keyframes bubblePopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateX(32px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes badgeShine {
+  0%, 100% {
+    filter: brightness(1);
+    transform: scale(1);
+  }
+  50% {
+    filter: brightness(1.25);
+    transform: scale(1.04);
+  }
+}
+
+@keyframes radarPing {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translateY(-20px) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(105vh) rotate(720deg);
+    opacity: 0;
+  }
+}
+
+.anim-piece-pop {
+  animation: piecePopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-piece-hop {
+  animation: pieceHop 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-crown-burst {
+  animation: crownBurst 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-bubble-in {
+  animation: bubblePopIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-modal-in {
+  animation: modalSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-toast-in {
+  animation: toastSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-badge-brilliant {
+  animation: badgeShine 1.8s ease-in-out infinite;
+}
+
+.square.mandatory-source {
+  animation: pulseMandatory 1.05s ease-in-out infinite;
+}
+
+.clock-box.low-time.active {
+  animation: pulseClockDanger 0.9s ease-in-out infinite;
+}
+
+.lan-waiting-dot {
+  position: relative;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--neon-cyan);
+}
+
+.lan-waiting-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--neon-cyan);
+  animation: radarPing 1.4s ease-out infinite;
+}
+
+.capture-ring-fx {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  border: 3px solid #ef4444;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.9);
+  pointer-events: none;
+  z-index: 6;
+  animation: captureBurst 360ms ease-out forwards;
+}
+
+.confetti-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  overflow: hidden;
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -12px;
+  width: 10px;
+  height: 14px;
+  border-radius: 2px;
+  animation: confettiFall linear forwards;
+}

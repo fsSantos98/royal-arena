@@ -29,12 +29,14 @@ export const ACHIEVEMENTS_CATALOG = [
   { code: 'SPEED_DEMON', title: 'Relâmpago Tático', description: 'Faça 5+ pontos no Puzzle Rush.', icon: '⚡' },
   { code: 'FISCHER_FAN', title: 'Criatividade Pura', description: 'Jogue uma partida de Chess960.', icon: '🎲' },
   { code: 'ALL_IN_HERO', title: 'Coração de Aço', description: 'Jogue o modo All-In or Fold no Pôquer.', icon: '🔥' },
+  { code: 'CHECKERS_MASTER', title: 'Rei da Diagonal', description: 'Vença uma partida ou Boss Rush de Damas.', icon: '🔴' },
 ];
 
 const DAILY_MISSION_TEMPLATES = [
   { code: 'PLAY_POKER_5', title: 'Jogue 5 mãos de Pôquer', target: 5, rewardXp: 120, rewardCoins: 150 },
-  { code: 'SOLVE_PUZZLE_3', title: 'Resolva 3 puzzles de Xadrez', target: 3, rewardXp: 150, rewardCoins: 200 },
+  { code: 'SOLVE_PUZZLE_3', title: 'Resolva 3 puzzles (Xadrez/Damas)', target: 3, rewardXp: 150, rewardCoins: 200 },
   { code: 'PLAY_CHESS_1', title: 'Conclua 1 partida de Xadrez', target: 1, rewardXp: 100, rewardCoins: 120 },
+  { code: 'PLAY_CHECKERS_1', title: 'Conclua 1 partida de Damas', target: 1, rewardXp: 100, rewardCoins: 120 },
 ];
 
 const SCHEMA_SQL = `
@@ -47,6 +49,7 @@ CREATE TABLE IF NOT EXISTS arena_meta_profile (
   puzzle_rush_best INTEGER NOT NULL DEFAULT 0,
   boss_rush_poker_best INTEGER NOT NULL DEFAULT 0,
   boss_rush_chess_best INTEGER NOT NULL DEFAULT 0,
+  boss_rush_checkers_best INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
 
@@ -95,6 +98,11 @@ export class ArenaStore {
     }
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA_SQL);
+    try {
+      this.db.exec('ALTER TABLE arena_meta_profile ADD COLUMN boss_rush_checkers_best INTEGER NOT NULL DEFAULT 0;');
+    } catch {
+      // Column already exists
+    }
 
     const now = new Date().toISOString();
     this.db.prepare('INSERT OR IGNORE INTO arena_meta_profile (id, updated_at) VALUES (1, ?)').run(now);
@@ -143,6 +151,7 @@ export class ArenaStore {
         puzzleRushBest: p.puzzle_rush_best,
         bossRushPokerBest: p.boss_rush_poker_best,
         bossRushChessBest: p.boss_rush_chess_best,
+        bossRushCheckersBest: p.boss_rush_checkers_best || 0,
       },
       missions: missions.map((m) => ({
         code: m.code,
@@ -276,6 +285,29 @@ export class ArenaStore {
           .run(stage, new Date().toISOString());
         this.addXp(stage * 40);
         if (stage >= 1) checkUnlock('GRANDMASTER_SLAYER');
+        break;
+      }
+      case 'CHECKERS_GAME_END':
+        this._incrementMission('PLAY_CHECKERS_1', 1);
+        this.addXp(40);
+        if (value === 'WIN') {
+          checkUnlock('FIRST_BLOOD');
+          checkUnlock('CHECKERS_MASTER');
+        }
+        break;
+      case 'CHECKERS_BRILLIANT':
+        this.addXp(30);
+        checkUnlock('BRILLIANT_MIND');
+        break;
+      case 'BOSS_RUSH_CHECKERS': {
+        const stage = Math.max(0, Math.floor(Number(value) || 0));
+        this.db.prepare('UPDATE arena_meta_profile SET boss_rush_checkers_best = MAX(boss_rush_checkers_best, ?), updated_at = ? WHERE id = 1')
+          .run(stage, new Date().toISOString());
+        this.addXp(stage * 40);
+        if (stage >= 1) {
+          checkUnlock('GRANDMASTER_SLAYER');
+          checkUnlock('CHECKERS_MASTER');
+        }
         break;
       }
       default:

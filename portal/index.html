@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Royal Strategy Arena — Poker &amp; Chess</title>
+  <title>Royal Strategy Arena — Poker, Chess &amp; Checkers</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>" />
   <style>
     :root {
@@ -219,6 +219,7 @@
 
     .card:hover { transform: translateY(-4px); border-color: var(--cyan); box-shadow: 0 20px 50px rgba(0, 240, 255, 0.16); }
     .card.chess:hover { border-color: var(--purple); box-shadow: 0 20px 50px rgba(168, 85, 247, 0.2); }
+    .card.checkers:hover { border-color: #f43f5e; box-shadow: 0 20px 50px rgba(244, 63, 94, 0.2); }
 
     .card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 
@@ -233,6 +234,7 @@
       border: 1px solid rgba(0, 240, 255, 0.35);
     }
     .chess .icon-box { background: rgba(168, 85, 247, 0.14); border-color: rgba(168, 85, 247, 0.4); }
+    .checkers .icon-box { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.45); }
 
     .pill {
       font-size: 12px;
@@ -250,6 +252,7 @@
     .features { list-style: none; display: grid; gap: 7px; margin-bottom: 18px; font-size: 0.88rem; color: #cbd5e1; }
     .features li::before { content: '✦ '; color: var(--cyan); }
     .chess .features li::before { color: var(--purple); }
+    .checkers .features li::before { color: #fb7185; }
 
     .stats-bar {
       display: flex;
@@ -283,6 +286,7 @@
       transition: filter 0.2s ease, transform 0.15s ease;
     }
     .chess .btn { color: #ffffff; background: linear-gradient(135deg, var(--purple), #6366f1); }
+    .checkers .btn { color: #ffffff; background: linear-gradient(135deg, #f43f5e, #fb923c); }
     .btn:hover { filter: brightness(1.1); }
     .btn:active { transform: scale(0.98); }
 
@@ -444,7 +448,7 @@
       </div>
       <h1>Royal Strategy Arena</h1>
       <p class="subtitle">
-        Treine Pôquer Texas Hold'em contra IA GTO e Xadrez contra uma Engine Grandmaster — com missões diárias, patentes, Boss Rush e multiplayer LAN.
+        Treine Pôquer Texas Hold'em contra IA GTO, Xadrez contra Engine Grandmaster e Damas Brasileiras &amp; Clássicas — com missões diárias, patentes, Boss Rush e multiplayer LAN.
       </p>
     </header>
 
@@ -464,6 +468,7 @@
         <div class="record-chip"><span>Puzzle Rush</span><strong id="rec-pr">0</strong></div>
         <div class="record-chip"><span>Boss Xadrez</span><strong id="rec-brc">0/5</strong></div>
         <div class="record-chip"><span>Boss Pôquer</span><strong id="rec-brp">0/5</strong></div>
+        <div class="record-chip"><span>Boss Damas</span><strong id="rec-brd">0/5</strong></div>
       </div>
     </section>
 
@@ -512,6 +517,29 @@
           </div>
         </div>
         <a class="btn" href="/chess/">Entrar na Arena de Xadrez →</a>
+      </section>
+
+      <section class="card checkers">
+        <div>
+          <div class="card-top">
+            <div class="icon-box">🔴</div>
+            <span class="pill">Brasileiras + Dama Voadora</span>
+          </div>
+          <h2>Royal Checkers Arena</h2>
+          <p>
+            Damas Brasileiras e Clássicas com Engine Mestre, Lei da Maioria, Coach tático, Puzzles, Boss Rush e Salas LAN.
+          </p>
+          <ul class="features">
+            <li>Dama Voadora, múltiplos combos e Coach com setas</li>
+            <li>15 Puzzles Táticos, Puzzle Rush (3 vidas) e Boss Rush</li>
+            <li>Torneios Suíços, Replay e Multiplayer LAN via SSE</li>
+          </ul>
+          <div class="stats-bar">
+            <div class="stat-item"><span>Seu Elo</span><strong id="checkers-elo">1200</strong></div>
+            <div class="stat-item"><span>Arena Coins</span><strong id="checkers-coins">1000</strong></div>
+          </div>
+        </div>
+        <a class="btn" href="/checkers/">Entrar na Arena de Damas →</a>
       </section>
     </main>
 
@@ -653,6 +681,7 @@
       document.getElementById('rec-pr').textContent = String(p.puzzleRushBest || 0);
       document.getElementById('rec-brc').textContent = `${p.bossRushChessBest || 0}/5`;
       document.getElementById('rec-brp').textContent = `${p.bossRushPokerBest || 0}/5`;
+      document.getElementById('rec-brd').textContent = `${p.bossRushCheckersBest || 0}/5`;
 
       const missionsEl = document.getElementById('missions-list');
       missionsEl.innerHTML = '';
@@ -701,9 +730,10 @@
 
     async function loadSummary() {
       try {
-        const [pokerRes, chessRes, arenaRes] = await Promise.all([
+        const [pokerRes, chessRes, checkersRes, arenaRes] = await Promise.all([
           fetch('/poker/api/wallet').then((r) => r.json()).catch(() => null),
           fetch('/chess/api/profile').then((r) => r.json()).catch(() => null),
+          fetch('/checkers/api/profile').then((r) => r.json()).catch(() => null),
           fetch('/api/arena/summary').then((r) => r.json()).catch(() => null),
         ]);
         if (pokerRes?.ok && pokerRes.wallet) {
@@ -714,6 +744,11 @@
         if (cp) {
           document.getElementById('chess-elo').textContent = String(cp.elo_rating ?? 1200);
           document.getElementById('chess-coins').textContent = String(cp.arena_coins ?? 1000);
+        }
+        const chkp = checkersRes?.data?.profile;
+        if (chkp) {
+          document.getElementById('checkers-elo').textContent = String(chkp.eloRating ?? chkp.elo_rating ?? 1200);
+          document.getElementById('checkers-coins').textContent = String(chkp.arenaCoins ?? chkp.arena_coins ?? 1000);
         }
         if (arenaRes?.ok) renderArenaSummary(arenaRes);
       } catch {

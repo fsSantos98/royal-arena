@@ -5,12 +5,32 @@
 import { api } from './api.js';
 import { showToast, confirmAction, escapeHtml } from './modals.js';
 
+const SVG_ICONS = {
+  swords: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/><line x1="5" x2="9" y1="14" y2="18"/><line x1="7" x2="4" y1="17" y2="20"/></svg>`,
+  crown: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7z"/><path d="M5 20h14"/></svg>`,
+  play: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
+  bolt: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  target: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>`,
+  trophy: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
+  history: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>`,
+  globe: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+  shuffle: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" x2="21" y1="20" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" x2="21" y1="15" y2="21"/><line x1="4" x2="9" y1="4" y2="9"/></svg>`,
+  refresh: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
+  copy: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  plus: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`,
+  door: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>`,
+  check: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
+  lock: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  discWhite: `<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="#f3ede2" stroke="#c8b99e" stroke-width="1.5"/><circle cx="10" cy="10" r="4" fill="none" stroke="#c8b99e" stroke-width="1"/></svg>`,
+  discRed: `<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="#e11d48" stroke="#fda4af" stroke-width="1.4"/><circle cx="10" cy="10" r="4" fill="none" stroke="#fda4af" stroke-width="1" opacity="0.7"/></svg>`,
+};
+
 export const BOTS = [
   {
     id: 'BEGINNER_800',
     name: 'Lucas "Calouro"',
     elo: 800,
-    icon: '🐣',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#1e171b" stroke="#94a3b8" stroke-width="1.6"/><circle cx="20" cy="20" r="11" fill="none" stroke="#cbd5e1" stroke-width="1.3" stroke-dasharray="3 2"/><circle cx="20" cy="20" r="4.5" fill="#e2e8f0"/></svg>`,
     reward: 40,
     desc: 'Aprende os fundamentos. Ocasionalmente deixa diagonais abertas.',
   },
@@ -18,7 +38,7 @@ export const BOTS = [
     id: 'CASUAL_1200',
     name: 'Marina "Tática"',
     elo: 1200,
-    icon: '⚡',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#23121a" stroke="#fb7185" stroke-width="1.6"/><circle cx="20" cy="20" r="12" fill="none" stroke="#f43f5e" stroke-width="1.2" opacity="0.65"/><polygon points="21 10 13 21 19.5 21 18.5 30 27 19 20.5 19 21 10" fill="#fda4af"/></svg>`,
     reward: 75,
     desc: 'Explora capturas diretas e cobra a Lei da Maioria sem piedade.',
   },
@@ -26,7 +46,7 @@ export const BOTS = [
     id: 'CLUB_1600',
     name: 'Rafael "Clube"',
     elo: 1600,
-    icon: '⚔️',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#2a1219" stroke="#e11d48" stroke-width="1.8"/><path d="M14 26 26 14M14 14l12 12" stroke="#fda4af" stroke-width="2.4" stroke-linecap="round"/><circle cx="20" cy="20" r="3.2" fill="#e5b85c"/></svg>`,
     reward: 120,
     desc: 'Controla o centro, protege a base e calcula golpes 2 por 1.',
   },
@@ -34,7 +54,7 @@ export const BOTS = [
     id: 'MASTER_2000',
     name: 'Helena "Mestra"',
     elo: 2000,
-    icon: '🛡️',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#271912" stroke="#e5b85c" stroke-width="1.8"/><path d="M20 9 29 14v7c0 5.5-3.9 9.7-9 11-5.1-1.3-9-5.5-9-11v-7l9-5z" fill="#3b1622" stroke="#f3cf7a" stroke-width="1.5"/><circle cx="20" cy="20" r="3.5" fill="#f3cf7a"/></svg>`,
     reward: 200,
     desc: 'Domina a Grande Diagonal e calcula finais precisos de Damas.',
   },
@@ -42,7 +62,7 @@ export const BOTS = [
     id: 'GRANDMASTER_2400',
     name: 'Vektor "Grão-Mestre"',
     elo: 2400,
-    icon: '👑',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="chkGm" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4c0d20"/><stop offset="100%" stop-color="#19080e"/></linearGradient></defs><circle cx="20" cy="20" r="17" fill="url(#chkGm)" stroke="#f3cf7a" stroke-width="2"/><path d="M11 26 9.5 15.5l6.5 4.8L20 12l4 8.3 6.5-4.8L29 26H11z" fill="#f3cf7a"/><rect x="12" y="27.5" width="16" height="2.4" rx="1.2" fill="#e5b85c"/></svg>`,
     reward: 350,
     desc: 'Força máxima (PVS + Quiescence profunda + TT). Zero erros.',
   },
@@ -183,7 +203,7 @@ export class LobbyController {
           </div>
           <div class="stat-box">
             <div class="label">Arena Coins</div>
-            <div class="value" style="color:var(--royal-gold);">${p.arenaCoins ?? 1000} 🪙</div>
+            <div class="value" style="color:var(--royal-gold);">${p.arenaCoins ?? 1000}</div>
           </div>
           <div class="stat-box">
             <div class="label">Precisão Média</div>
@@ -198,8 +218,8 @@ export class LobbyController {
         </div>
 
         <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);">
-          <span>🧩 Puzzles: <strong style="color:var(--text-primary);">${p.puzzlesSolved || 0}</strong></span>
-          <span>👹 Boss Rush: <strong style="color:var(--royal-gold);">${p.bossRushBest || 0}/5</strong></span>
+          <span style="display:inline-flex;align-items:center;gap:5px;">${SVG_ICONS.target} Puzzles: <strong style="color:var(--text-primary);">${p.puzzlesSolved || 0}</strong></span>
+          <span style="display:inline-flex;align-items:center;gap:5px;">${SVG_ICONS.crown} Boss Rush: <strong style="color:var(--royal-gold);">${p.bossRushBest || 0}/5</strong></span>
         </div>
 
         ${
@@ -208,7 +228,7 @@ export class LobbyController {
                  ${badges
                    .map(
                      (b) =>
-                       `<span style="font-size:11px;padding:3px 8px;border-radius:99px;background:rgba(0,245,212,0.1);border:1px solid rgba(0,245,212,0.3);color:var(--neon-cyan);">${escapeHtml(b)}</span>`
+                       `<span style="font-size:11px;padding:3px 8px;border-radius:6px;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.34);color:#fda4af;">${escapeHtml(b)}</span>`
                    )
                    .join('')}
                </div>`
@@ -216,7 +236,7 @@ export class LobbyController {
         }
 
         <button id="btn-topup-coins" class="btn btn-gold btn-sm" type="button">
-          🪙 Recarregar +500 Arena Coins
+          ${SVG_ICONS.plus} Recarregar +500 Arena Coins
         </button>
       </div>
     `;
@@ -273,11 +293,11 @@ export class LobbyController {
       <div class="glass-panel lobby-panel">
         <div class="section-header">
           <div>
-            <h2 class="section-title">⚔️ Duelo &amp; Treinamento Coach IA</h2>
+            <h2 class="section-title">${SVG_ICONS.swords} Duelo &amp; Treinamento Coach IA</h2>
             <p class="section-sub">Escolha a variante, o adversário de IA e ative o Coach em tempo real.</p>
           </div>
           <button id="btn-start-duel" class="btn btn-primary btn-lg" type="button">
-            ▶ Iniciar Partida
+            ${SVG_ICONS.play} Iniciar Partida
           </button>
         </div>
 
@@ -286,10 +306,10 @@ export class LobbyController {
             <label>Variante de Damas</label>
             <div class="segmented-control" id="duel-variant-seg">
               <button type="button" class="seg-btn ${this.selectedVariant === 'BRAZILIAN' ? 'active' : ''}" data-variant="BRAZILIAN">
-                🇧🇷 Damas Brasileiras (8×8)
+                Damas Brasileiras (8×8)
               </button>
               <button type="button" class="seg-btn ${this.selectedVariant === 'CLASSIC' ? 'active' : ''}" data-variant="CLASSIC">
-                🇺🇸 Clássicas (Americanas)
+                Clássicas (Americanas)
               </button>
             </div>
             <div style="font-size:11px;color:var(--text-secondary);">
@@ -310,10 +330,11 @@ export class LobbyController {
             (b) => `
             <div class="bot-card ${this.selectedBot === b.id ? 'selected' : ''}" data-bot="${b.id}">
               <div class="bot-header">
-                <span style="font-weight:800;font-size:14px;">${b.icon} ${escapeHtml(b.name)}</span>
+                <div class="bot-emblem-wrap">${b.icon}</div>
                 <span class="elo-badge">${b.elo} ELO</span>
               </div>
-              <p style="font-size:12px;color:var(--text-secondary);line-height:1.4;">${escapeHtml(b.desc)}</p>
+              <div style="font-weight:800;font-size:14px;line-height:1.25;">${escapeHtml(b.name)}</div>
+              <p style="font-size:11.5px;color:var(--text-secondary);line-height:1.4;">${escapeHtml(b.desc)}</p>
             </div>`
           ).join('')}
         </div>
@@ -322,9 +343,9 @@ export class LobbyController {
           <div class="option-group">
             <label>Sua Cor</label>
             <div class="segmented-control" id="duel-color-seg">
-              <button type="button" class="seg-btn ${this.selectedColor === 'w' ? 'active' : ''}" data-color="w">⚪ Brancas (1º)</button>
-              <button type="button" class="seg-btn ${this.selectedColor === 'b' ? 'active' : ''}" data-color="b">🟣 Pretas</button>
-              <button type="button" class="seg-btn ${this.selectedColor === 'random' ? 'active' : ''}" data-color="random">🎲 Aleatório</button>
+              <button type="button" class="seg-btn ${this.selectedColor === 'w' ? 'active' : ''}" data-color="w">${SVG_ICONS.discWhite} Brancas (1º)</button>
+              <button type="button" class="seg-btn ${this.selectedColor === 'b' ? 'active' : ''}" data-color="b">${SVG_ICONS.discRed} Pretas</button>
+              <button type="button" class="seg-btn ${this.selectedColor === 'random' ? 'active' : ''}" data-color="random">${SVG_ICONS.shuffle} Aleatório</button>
             </div>
           </div>
 
@@ -408,11 +429,11 @@ export class LobbyController {
       <div class="glass-panel lobby-panel">
         <div class="section-header">
           <div>
-            <h2 class="section-title">👹 Boss Rush — Desafio dos 5 Mestres</h2>
+            <h2 class="section-title">${SVG_ICONS.crown} Boss Rush — Desafio dos 5 Mestres</h2>
             <p class="section-sub">Enfrente os 5 bots em sequência crescente de ELO com 2 vidas e recompensas acumuladas!</p>
           </div>
           <button id="btn-launch-boss-rush" class="btn btn-gold btn-lg" type="button">
-            🔥 Iniciar Boss Rush
+            ${SVG_ICONS.crown} Iniciar Boss Rush
           </button>
         </div>
 
@@ -420,8 +441,8 @@ export class LobbyController {
           <div class="option-group">
             <label>Variante do Desafio</label>
             <div class="segmented-control" id="boss-variant-seg">
-              <button type="button" class="seg-btn ${this.selectedVariant === 'BRAZILIAN' ? 'active' : ''}" data-variant="BRAZILIAN">🇧🇷 Damas Brasileiras</button>
-              <button type="button" class="seg-btn ${this.selectedVariant === 'CLASSIC' ? 'active' : ''}" data-variant="CLASSIC">🇺🇸 Clássicas</button>
+              <button type="button" class="seg-btn ${this.selectedVariant === 'BRAZILIAN' ? 'active' : ''}" data-variant="BRAZILIAN">Damas Brasileiras</button>
+              <button type="button" class="seg-btn ${this.selectedVariant === 'CLASSIC' ? 'active' : ''}" data-variant="CLASSIC">Clássicas</button>
             </div>
           </div>
           <div class="option-group">
@@ -430,7 +451,7 @@ export class LobbyController {
               <div class="progress-fill" style="width:${progressPct}%;"></div>
             </div>
             <div style="font-size:11px;color:var(--royal-gold);font-weight:700;">
-              Vidas por run: ❤️❤️ (2 vidas) • Bônus total até +785 🪙
+              Vidas por run: 2 vidas • Bônus total até +785 Cr
             </div>
           </div>
         </div>
@@ -443,11 +464,14 @@ export class LobbyController {
               <div class="boss-step ${cleared ? 'cleared' : idx === best ? 'current' : ''}">
                 <div style="display:flex;justify-content:space-between;align-items:center;">
                   <span style="font-size:11px;font-weight:800;color:var(--text-secondary);">ESTÁGIO ${stage}</span>
-                  <span style="font-size:12px;">${cleared ? '✅' : '🔒'}</span>
+                  <span>${cleared ? SVG_ICONS.check : SVG_ICONS.lock}</span>
                 </div>
-                <div style="font-size:15px;font-weight:800;">${b.icon} ${escapeHtml(b.name)}</div>
+                <div class="bot-emblem-row" style="margin:4px 0;">
+                  ${b.icon}
+                  <span style="font-size:14px;font-weight:800;">${escapeHtml(b.name)}</span>
+                </div>
                 <div style="font-family:var(--font-mono);font-size:12px;color:var(--neon-cyan);">${b.elo} ELO</div>
-                <div style="font-family:var(--font-mono);font-size:12px;color:var(--royal-gold);font-weight:800;">+${b.reward} 🪙</div>
+                <div style="font-family:var(--font-mono);font-size:12px;color:var(--royal-gold);font-weight:800;">+${b.reward} Cr</div>
               </div>
             `;
           }).join('')}
@@ -475,7 +499,7 @@ export class LobbyController {
       <div class="glass-panel lobby-panel">
         <div class="section-header">
           <div>
-            <h2 class="section-title">🧩 Puzzles Táticos &amp; Puzzle Rush</h2>
+            <h2 class="section-title">${SVG_ICONS.target} Puzzles Táticos &amp; Puzzle Rush</h2>
             <p class="section-sub">Domine golpes 2 por 1, Lei da Maioria, Captura para Trás e Golpe Turco.</p>
           </div>
           <div class="elo-badge" style="font-size:13px;padding:6px 12px;">
@@ -484,25 +508,25 @@ export class LobbyController {
         </div>
 
         <div class="cards-grid" style="margin-bottom:18px;">
-          <div class="mode-card" style="border-color:rgba(0,245,212,0.35);">
-            <div style="font-size:22px;">🎯</div>
+          <div class="mode-card" style="border-color:rgba(244,63,94,0.38);">
+            <div style="color:var(--neon-cyan);">${SVG_ICONS.target}</div>
             <h3 style="font-size:16px;font-weight:800;color:var(--neon-cyan);">Treino Tático Curado</h3>
             <p style="font-size:12px;color:var(--text-secondary);">
-              Resolva combinações clássicas passo a passo com dicas, feedback imediato e +25 🪙 por puzzle inédito.
+              Resolva combinações clássicas passo a passo com dicas, feedback imediato e +25 Cr por puzzle inédito.
             </p>
             <button id="btn-start-puzzle-normal" class="btn btn-primary" type="button" style="margin-top:auto;">
-              ▶ Resolver Puzzle
+              ${SVG_ICONS.play} Resolver Puzzle
             </button>
           </div>
 
           <div class="mode-card" style="border-color:rgba(245,196,81,0.45);background:rgba(245,196,81,0.06);">
-            <div style="font-size:22px;">🔥</div>
+            <div style="color:var(--royal-gold);">${SVG_ICONS.bolt}</div>
             <h3 style="font-size:16px;font-weight:800;color:var(--royal-gold);">Puzzle Rush — Sobrevivência</h3>
             <p style="font-size:12px;color:var(--text-secondary);">
-              3 minutos no relógio e 3 vidas (❤️❤️❤️). Resolva o máximo de golpes seguidos sem errar!
+              3 minutos no relógio e 3 vidas. Resolva o máximo de golpes seguidos sem errar!
             </p>
             <button id="btn-start-puzzle-rush" class="btn btn-gold" type="button" style="margin-top:auto;">
-              ⚡ Iniciar Puzzle Rush
+              ${SVG_ICONS.bolt} Iniciar Puzzle Rush
             </button>
           </div>
         </div>
@@ -511,8 +535,8 @@ export class LobbyController {
           <div class="option-group">
             <label>Variante dos Puzzles</label>
             <div class="segmented-control" id="puz-variant-seg">
-              <button type="button" class="seg-btn ${this.selectedVariant === 'BRAZILIAN' ? 'active' : ''}" data-variant="BRAZILIAN">🇧🇷 Damas Brasileiras</button>
-              <button type="button" class="seg-btn ${this.selectedVariant === 'CLASSIC' ? 'active' : ''}" data-variant="CLASSIC">🇺🇸 Clássicas</button>
+              <button type="button" class="seg-btn ${this.selectedVariant === 'BRAZILIAN' ? 'active' : ''}" data-variant="BRAZILIAN">Damas Brasileiras</button>
+              <button type="button" class="seg-btn ${this.selectedVariant === 'CLASSIC' ? 'active' : ''}" data-variant="CLASSIC">Clássicas</button>
             </div>
           </div>
           <div class="option-group">
@@ -565,7 +589,7 @@ export class LobbyController {
       <div class="glass-panel lobby-panel">
         <div class="section-header">
           <div>
-            <h2 class="section-title">🏆 Torneios Suíços &amp; Copa Arena</h2>
+            <h2 class="section-title">${SVG_ICONS.trophy} Torneios Suíços &amp; Copa Arena</h2>
             <p class="section-sub">Dispute rodadas contra os bots da Arena, suba no Buchholz e conquiste o pódio!</p>
           </div>
         </div>
@@ -573,7 +597,7 @@ export class LobbyController {
         <form id="form-create-tournament" class="options-row" style="margin-top:8px;">
           <div class="option-group">
             <label>Nome do Torneio</label>
-            <input id="trn-name" class="input-styled" type="text" value="Copa Cyber Brasil" maxlength="40" required />
+            <input id="trn-name" class="input-styled" type="text" value="Copa Royal Damas" maxlength="40" required />
           </div>
           <div class="option-group">
             <label>Formato</label>
@@ -585,16 +609,16 @@ export class LobbyController {
           <div class="option-group">
             <label>Variante</label>
             <select id="trn-variant" class="select-styled">
-              <option value="BRAZILIAN">🇧🇷 Damas Brasileiras</option>
-              <option value="CLASSIC">🇺🇸 Clássicas</option>
+              <option value="BRAZILIAN">Damas Brasileiras</option>
+              <option value="CLASSIC">Clássicas</option>
             </select>
           </div>
           <div class="option-group" style="max-width:140px;">
-            <label>Inscrição (🪙)</label>
+            <label>Inscrição (Cr)</label>
             <input id="trn-fee" class="input-styled" type="number" min="0" max="5000" step="50" value="100" />
           </div>
-          <div class="option-group" style="max-width:140px;justify-content:flex-end;">
-            <button class="btn btn-gold" type="submit">🏆 Criar Torneio</button>
+          <div class="option-group" style="max-width:160px;justify-content:flex-end;">
+            <button class="btn btn-gold" type="submit">${SVG_ICONS.trophy} Criar Torneio</button>
           </div>
         </form>
 
@@ -751,13 +775,13 @@ export class LobbyController {
       <div class="glass-panel lobby-panel">
         <div class="section-header">
           <div>
-            <h2 class="section-title">📜 Histórico de Partidas &amp; Replay</h2>
+            <h2 class="section-title">${SVG_ICONS.history} Histórico de Partidas &amp; Replay</h2>
             <p class="section-sub">Reveja suas partidas lance a lance no tabuleiro interativo.</p>
           </div>
           <select id="hist-variant-filter" class="select-styled">
             <option value="ALL" ${this.historyFilterVariant === 'ALL' ? 'selected' : ''}>Todas as Variantes</option>
-            <option value="BRAZILIAN" ${this.historyFilterVariant === 'BRAZILIAN' ? 'selected' : ''}>🇧🇷 Damas Brasileiras</option>
-            <option value="CLASSIC" ${this.historyFilterVariant === 'CLASSIC' ? 'selected' : ''}>🇺🇸 Clássicas</option>
+            <option value="BRAZILIAN" ${this.historyFilterVariant === 'BRAZILIAN' ? 'selected' : ''}>Damas Brasileiras</option>
+            <option value="CLASSIC" ${this.historyFilterVariant === 'CLASSIC' ? 'selected' : ''}>Clássicas</option>
           </select>
         </div>
 
@@ -852,21 +876,21 @@ export class LobbyController {
       <div class="glass-panel lobby-panel">
         <div class="section-header">
           <div>
-            <h2 class="section-title">🌐 Multiplayer LAN (SSE em Tempo Real)</h2>
+            <h2 class="section-title">${SVG_ICONS.globe} Multiplayer LAN (SSE em Tempo Real)</h2>
             <p class="section-sub">Crie uma sala e compartilhe o código ou endereço IPv4 com outro jogador na rede local.</p>
           </div>
-          <button id="btn-refresh-lan" class="btn btn-ghost btn-sm" type="button">🔄 Atualizar Salas</button>
+          <button id="btn-refresh-lan" class="btn btn-ghost btn-sm" type="button">${SVG_ICONS.refresh} Atualizar Salas</button>
         </div>
 
         ${
           urls.length
-            ? `<div style="margin-bottom:16px;padding:12px 14px;border-radius:12px;background:rgba(0,245,212,0.08);border:1px solid var(--border-neon);">
+            ? `<div style="margin-bottom:16px;padding:12px 14px;border-radius:12px;background:rgba(244,63,94,0.09);border:1px solid var(--border-neon);">
                  <div style="font-size:11px;font-weight:800;color:var(--neon-cyan);text-transform:uppercase;margin-bottom:6px;">Endereços na Rede Local</div>
                  <div style="display:flex;flex-wrap:wrap;gap:8px;">
                    ${urls
                      .map(
                        (u) =>
-                         `<button type="button" class="btn btn-ghost btn-sm" data-copy-url="${escapeHtml(u)}">📋 ${escapeHtml(u)}</button>`
+                         `<button type="button" class="btn btn-ghost btn-sm" data-copy-url="${escapeHtml(u)}">${SVG_ICONS.copy} ${escapeHtml(u)}</button>`
                      )
                      .join('')}
                  </div>
@@ -876,29 +900,29 @@ export class LobbyController {
 
         <div class="cards-grid" style="margin-bottom:18px;">
           <form id="form-lan-create" class="glass-panel" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
-            <h3 style="font-size:15px;font-weight:800;color:var(--neon-cyan);">➕ Criar Nova Sala LAN</h3>
+            <h3 style="font-size:15px;font-weight:800;color:var(--neon-cyan);display:flex;align-items:center;gap:6px;">${SVG_ICONS.plus} Criar Nova Sala LAN</h3>
             <input id="lan-host-name" class="input-styled" type="text" value="${escapeHtml(defaultName)}" placeholder="Seu nome" required />
             <div class="form-grid">
               <select id="lan-variant" class="select-styled">
-                <option value="BRAZILIAN">🇧🇷 Brasileiras</option>
-                <option value="CLASSIC">🇺🇸 Clássicas</option>
+                <option value="BRAZILIAN">Brasileiras</option>
+                <option value="CLASSIC">Clássicas</option>
               </select>
               <select id="lan-time" class="select-styled">
                 ${TIME_CONTROLS.map((t) => `<option value="${t.id}">${t.label}</option>`).join('')}
               </select>
               <select id="lan-color" class="select-styled">
-                <option value="w">⚪ Brancas</option>
-                <option value="b">🟣 Pretas</option>
+                <option value="w">Brancas</option>
+                <option value="b">Pretas</option>
               </select>
             </div>
-            <button class="btn btn-primary" type="submit">🚀 Criar Sala</button>
+            <button class="btn btn-primary" type="submit">${SVG_ICONS.plus} Criar Sala</button>
           </form>
 
           <form id="form-lan-join" class="glass-panel" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
-            <h3 style="font-size:15px;font-weight:800;color:var(--royal-gold);">🔗 Entrar por Código</h3>
+            <h3 style="font-size:15px;font-weight:800;color:var(--royal-gold);display:flex;align-items:center;gap:6px;">${SVG_ICONS.door} Entrar por Código</h3>
             <input id="lan-guest-name" class="input-styled" type="text" value="Convidado" placeholder="Seu nome" required />
             <input id="lan-room-code" class="input-styled" type="text" placeholder="Ex: DAM-7K" style="text-transform:uppercase;font-family:var(--font-mono);font-weight:800;" required />
-            <button class="btn btn-gold" type="submit" style="margin-top:auto;">⚡ Entrar na Sala</button>
+            <button class="btn btn-gold" type="submit" style="margin-top:auto;">${SVG_ICONS.door} Entrar na Sala</button>
           </form>
         </div>
 

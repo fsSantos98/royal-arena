@@ -27,11 +27,19 @@ const CLASSIFICATION_META = {
 };
 
 const MOOD_ICONS = {
-  CONFIDENT: '😎',
-  SURPRISED: '😲',
-  PRESSURED: '😰',
-  VICTORIOUS: '😈',
-  RESPECTFUL: '🤝',
+  CONFIDENT: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="#f5c451" stroke-width="2"><polygon points="12 2 15 9 22 9 16.5 14 18.5 21 12 17 5.5 21 7.5 14 2 9 9 9 12 2"/></svg>',
+  SURPRISED: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  PRESSURED: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="2"><path d="M12 2 4 6v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V6l-8-4Z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  VICTORIOUS: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="#f5c451" stroke-width="2"><path d="M3 18h18l-2-10-4.5 4L12 5l-2.5 7L5 8l-2 10Z"/></svg>',
+  RESPECTFUL: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="#00f5d4" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>',
+};
+const AVATAR_SVGS = {
+  human: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
+  bot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.4 8.5 8 9.5 4.6-1 8-4.5 8-9.5V7l-8-4Z"/><circle cx="12" cy="11" r="2.4"/></svg>',
+  discW: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/></svg>',
+  discB: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#f43f5e" stroke="#fda4af" stroke-width="2"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
+  puzzle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>',
 };
 
 function formatClock(ms) {
@@ -119,6 +127,25 @@ class RoyalCheckersApp {
     document.getElementById('btn-rep-next')?.addEventListener('click', () => this.stepPly(1));
     document.getElementById('btn-rep-end')?.addEventListener('click', () => this.jumpToPly(null));
     document.getElementById('btn-copy-pdn')?.addEventListener('click', () => this.copyMovesNotation());
+
+    // Mobile collapsible sidebar drawer (Coach IA & Moves)
+    const mobileToggle = document.getElementById('btn-mobile-sidebar-toggle');
+    const sidebar = document.getElementById('arena-sidebar');
+    mobileToggle?.addEventListener('click', () => {
+      if (!sidebar) return;
+      const isOpen = sidebar.classList.toggle('mobile-open');
+      mobileToggle.setAttribute('aria-expanded', String(isOpen));
+    });
+
+    // Focus Mode (Tela Cheia)
+    const toggleFocus = (force) => {
+      const next = typeof force === 'boolean' ? force : !document.body.classList.contains('focus-mode');
+      document.body.classList.toggle('focus-mode', next);
+      document.getElementById('btn-focus-mode')?.classList.toggle('active', next);
+    };
+    document.getElementById('btn-focus-mode')?.addEventListener('click', () => toggleFocus());
+    document.getElementById('btn-focus-exit')?.addEventListener('click', () => toggleFocus(false));
+    this._syncUnifiedArenaProfile();
   }
 
   _initThemeAndSound() {
@@ -139,12 +166,16 @@ class RoyalCheckersApp {
 
     const syncMuteUi = () => {
       if (!muteBtn) return;
-      muteBtn.textContent = sound.muted ? '🔇 Mudo' : '🔊 Som';
+      muteBtn.innerHTML = sound.muted
+        ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg> Mudo'
+        : '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> Som';
       muteBtn.classList.toggle('active', !sound.muted);
     };
     const syncMusicUi = () => {
       if (!musicBtn) return;
-      musicBtn.textContent = sound.musicEnabled ? '🎵 Lo-Fi On' : '🎵 Lo-Fi';
+      musicBtn.innerHTML = sound.musicEnabled
+        ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg> Lo-Fi On'
+        : '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg> Lo-Fi';
       musicBtn.classList.toggle('active', sound.musicEnabled && !sound.muted);
     };
 
@@ -188,20 +219,40 @@ class RoyalCheckersApp {
     });
   }
 
+  async _syncUnifiedArenaProfile() {
+    try {
+      const res = await fetch('/api/arena/summary');
+      if (!res.ok) return;
+      const data = await res.json();
+      const nick = data?.profile?.nickname;
+      if (nick) {
+        this._arenaNickname = nick;
+        const u = document.getElementById('top-username');
+        if (u) u.textContent = nick;
+      }
+    } catch {
+      // Optional unified sync
+    }
+  }
+
   updateTopbarProfile(profile) {
     if (!profile) return;
     const u = document.getElementById('top-username');
     const e = document.getElementById('top-elo');
     const c = document.getElementById('top-coins');
     const l = document.getElementById('top-lvl');
-    if (u) u.textContent = profile.username || 'Player';
+    if (u) u.textContent = this._arenaNickname || profile.username || 'Player';
     if (e) e.textContent = `${profile.eloRating || 1200} ELO`;
-    if (c) c.textContent = `${profile.arenaCoins ?? 1000} 🪙`;
+    if (c) c.textContent = `${profile.arenaCoins ?? 1000} Cr`;
     if (l) l.textContent = `Nv ${profile.level || 1}`;
   }
 
   switchView(viewName) {
     this.view = viewName;
+    if (viewName !== 'arena') {
+      document.body.classList.remove('focus-mode');
+      document.getElementById('btn-focus-mode')?.classList.remove('active');
+    }
     document.getElementById('lobby-view')?.classList.toggle('hidden', viewName !== 'lobby');
     document.getElementById('arena-view')?.classList.toggle('hidden', viewName !== 'arena');
   }
@@ -476,6 +527,8 @@ class RoyalCheckersApp {
         bossRush: mode === 'BOSS_RUSH' ? bossInfo : null,
       },
       {
+        evalHistory: this._evalHistory || [],
+        onJumpPly: (ply) => this.jumpToPly(ply),
         onNextBoss:
           mode === 'BOSS_RUSH' && bossInfo?.canAdvance
             ? () => {
@@ -1219,7 +1272,7 @@ class RoyalCheckersApp {
     const mood = reaction.mood || 'CONFIDENT';
     bubble.className = `bot-bubble anim-bubble-in mood-${mood}`;
     bubble.innerHTML = `
-      <span class="bot-bubble-mood">${MOOD_ICONS[mood] || '🤖'}</span>
+      <span class="bot-bubble-mood">${MOOD_ICONS[mood] || MOOD_ICONS.CONFIDENT}</span>
       <span>${escapeHtml(reaction.text)}</span>
     `;
   }
@@ -1253,9 +1306,9 @@ class RoyalCheckersApp {
       if (this.sessionType === 'GAME' && this.gameSession) {
         const isHuman = color === this.gameSession.playerColor;
         return {
-          name: isHuman ? this.lobby.profile?.username || 'Você' : this.gameSession.bot?.name || 'Bot IA',
+          name: isHuman ? this._arenaNickname || this.lobby.profile?.username || 'Você' : this.gameSession.bot?.name || 'Bot IA',
           elo: isHuman ? this.lobby.profile?.eloRating || 1200 : this.gameSession.bot?.elo || 1200,
-          avatar: isHuman ? '⛀' : '🤖',
+          avatar: isHuman ? AVATAR_SVGS.human : AVATAR_SVGS.bot,
         };
       }
       if (this.sessionType === 'LAN' && this.lanSession) {
@@ -1263,9 +1316,9 @@ class RoyalCheckersApp {
         const isMe = color === this.lanSession.playerColor;
         const slotName = r.players?.[color]?.name;
         return {
-          name: isMe ? 'Você' : slotName || (color === (r.hostColor || 'w') ? r.hostName || 'Host' : r.guestName || 'Convidado'),
+          name: isMe ? this._arenaNickname || 'Você' : slotName || (color === (r.hostColor || 'w') ? r.hostName || 'Host' : r.guestName || 'Convidado'),
           elo: 'LAN',
-          avatar: color === 'w' ? '⚪' : '🟣',
+          avatar: color === 'w' ? AVATAR_SVGS.discW : AVATAR_SVGS.discB,
         };
       }
       if (this.sessionType === 'PUZZLE' && this.puzzleSession) {
@@ -1273,7 +1326,7 @@ class RoyalCheckersApp {
         return {
           name: isMe ? 'Você (Desafiante)' : 'Posição Tática',
           elo: this.puzzleSession.puzzle.rating || 1200,
-          avatar: isMe ? '🎯' : '🧩',
+          avatar: isMe ? AVATAR_SVGS.target : AVATAR_SVGS.puzzle,
         };
       }
       const pColor = this.replayGame?.playerColor || 'w';
@@ -1336,6 +1389,19 @@ class RoyalCheckersApp {
     } else {
       if (txtTop) txtTop.textContent = label;
       if (txtBot) txtBot.textContent = '';
+    }
+    const mobilePill = document.getElementById('eval-mobile-pill');
+    if (mobilePill) mobilePill.textContent = label;
+
+    // Record eval history for post-game interactive curve
+    const movesLen = Array.isArray(this.gameSession?.state?.moves) ? this.gameSession.state.moves.length : 0;
+    if (movesLen === 0) {
+      this._evalHistory = [];
+    } else if (Number.isFinite(Number(evalCp))) {
+      if (!Array.isArray(this._evalHistory)) this._evalHistory = [];
+      const existing = this._evalHistory.find((e) => e.ply === movesLen);
+      if (existing) existing.evalCp = Number(evalCp);
+      else this._evalHistory.push({ ply: movesLen, evalCp: Number(evalCp) });
     }
   }
 

@@ -3,21 +3,31 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ROYAL GTO — Poker Esports Arena &amp; GTO Trainer</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>" />
+  <title>Royal Poker Arena — Texas Hold'em &amp; GTO Trainer</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230b1110'/><text x='50' y='72' text-anchor='middle' font-size='64' fill='%2310b981'>♠</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <meta name="theme-color" content="#090b10" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="stylesheet" href="css/animations.css" />
 </head>
 <body data-felt="emerald" data-deck="4color">
   <div id="app" class="app-shell">
+    <button type="button" id="btn-focus-exit" class="focus-exit-fab" title="Sair do Modo Foco">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Sair do Foco
+    </button>
     <canvas id="confetti-canvas" class="confetti-canvas" hidden></canvas>
     <!-- Top Header -->
     <header class="top-bar">
       <div class="brand">
-        <span class="brand-suit">♠</span>
+        <span class="brand-suit" aria-hidden="true">♠</span>
         <div class="brand-text">
-          <h1>ROYAL GTO <span class="brand-tag">ARENA</span></h1>
-          <span class="brand-sub">Esports Poker &amp; GTO Trainer</span>
+          <h1>Royal Poker Arena</h1>
+          <span class="brand-sub">Texas Hold'em &amp; GTO Trainer</span>
         </div>
       </div>
 
@@ -35,32 +45,35 @@
           <span class="t-alert-badge badge-bubble" id="t-bubble-badge" hidden>BUBBLE</span>
           <span class="t-alert-badge badge-ft" id="t-ft-badge" hidden>FINAL TABLE</span>
           <button type="button" class="btn-mini-neon" id="btn-mtt-leaderboard" title="Ver Leaderboard MTT">
-            📊 Ranking
+            Ranking
           </button>
         </div>
         <div class="boss-rush-banner" id="boss-rush-banner" hidden>
-          <span class="boss-crown">👑</span>
+          <span class="boss-crown" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 18h18l-2-10-4.5 4L12 5l-2.5 7L5 8l-2 10Z" stroke-linejoin="round"/></svg></span>
           <span class="boss-stage-text" id="boss-stage-text">Boss 1/5: Guardião da Cidadela</span>
         </div>
       </div>
 
       <div class="top-bar-actions">
-        <a href="/" class="icon-btn" title="Voltar ao Portal Hub" style="text-decoration:none;">🏠 Hub</a>
+        <a href="/" class="icon-btn" title="Voltar ao Portal Hub" style="text-decoration:none;">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" stroke-linejoin="round"/></svg>
+          <span>Hub</span>
+        </a>
         <div class="wallet-pill" id="header-wallet-pill" title="Saldo da Carteira">
-          <span class="wallet-label">BANKROLL</span>
+          <span class="wallet-label">Bankroll</span>
           <span class="wallet-amount" id="header-balance">$1,000.00</span>
         </div>
 
         <!-- Arena Personalization -->
         <div class="arena-prefs" title="Personalização da Mesa">
           <select id="select-felt-theme" class="pref-select" aria-label="Cor do Feltro" title="Cor do Feltro">
-            <option value="emerald">Feltro: Esmeralda Cyber</option>
-            <option value="royal">Feltro: Azul Royal Neon</option>
-            <option value="crimson">Feltro: Carmesim Elite</option>
+            <option value="emerald">Esmeralda Club</option>
+            <option value="royal">Azul Royal</option>
+            <option value="crimson">Carmesim Elite</option>
           </select>
           <select id="select-deck-style" class="pref-select" aria-label="Estilo do Baralho" title="Estilo do Baralho">
-            <option value="4color">Baralho: 4 Cores Pro</option>
-            <option value="2color">Baralho: 2 Cores Clássico</option>
+            <option value="4color">Baralho 4 Cores</option>
+            <option value="2color">Baralho Clássico</option>
           </select>
           <button type="button" class="icon-btn pref-bb-btn" id="btn-bb-toggle" title="Alternar valores entre $ e Big Blinds (BB)">
             <span id="bb-toggle-label">$</span>
@@ -68,7 +81,8 @@
         </div>
 
         <button class="icon-btn" id="btn-rit-toggle" title="Alternar Run It Twice nesta mesa" hidden>
-          <span>⚡ RIT</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z" stroke-linejoin="round"/></svg>
+          <span>RIT</span>
         </button>
 
         <button class="icon-btn" id="btn-speed" title="Velocidade das IAs (Normal / Rápida)" hidden>
@@ -76,15 +90,21 @@
         </button>
 
         <button class="icon-btn" id="btn-coach-toggle" title="Mostrar/Ocultar Coach GTO" hidden>
-          <span>🎓 Coach</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2 10 12 5l10 5-10 5-10-5Z" stroke-linejoin="round"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" stroke-linecap="round"/></svg>
+          <span>Coach</span>
         </button>
 
-        <button class="icon-btn" id="btn-music" title="Música Synthwave / Lo-Fi (Liga/Desliga)">
-          <span id="music-icon">🎵</span>
+        <button class="icon-btn" id="btn-focus-mode" title="Modo Foco (Tela Cheia)" hidden>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Foco</span>
         </button>
 
-        <button class="icon-btn" id="btn-sound" title="Ativar/Desativar Som">
-          <span id="sound-icon">🔊</span>
+        <button class="icon-btn" id="btn-music" title="Música Ambiente (Liga/Desliga)" aria-label="Música Ambiente">
+          <span id="music-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 18V5l12-2v13" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+        </button>
+
+        <button class="icon-btn" id="btn-sound" title="Ativar/Desativar Som" aria-label="Ativar ou Desativar Som">
+          <span id="sound-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 5 6 9H2v6h4l5 4V5Z" stroke-linejoin="round"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" stroke-linecap="round"/></svg></span>
         </button>
 
         <button class="btn btn-outline btn-sm" id="btn-rebuy-open" hidden>
@@ -136,10 +156,12 @@
 
             <div class="hero-tools-row">
               <button type="button" class="btn btn-neon-cyan btn-sm" id="btn-open-history">
-                📜 Histórico &amp; Replay de Mãos
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 3v5h5M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>Histórico &amp; Replay de Mãos</span>
               </button>
               <button type="button" class="btn btn-neon-purple btn-sm" id="btn-open-ranges-lobby">
-                📐 Matriz de Ranges GTO 13×13
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                <span>Matriz de Ranges GTO 13×13</span>
               </button>
             </div>
           </div>
@@ -161,26 +183,46 @@
         </div>
       </section>
 
+      <!-- Active Session Resume Banner -->
+      <section id="poker-resume-banner" class="poker-resume-banner" hidden>
+        <div class="poker-resume-info">
+          <span class="poker-resume-dot" aria-hidden="true"></span>
+          <div>
+            <strong id="poker-resume-title">Você tem uma mesa ativa</strong>
+            <span id="poker-resume-meta">Retome sua sessão de onde parou sem perder fichas.</span>
+          </div>
+        </div>
+        <div class="poker-resume-actions">
+          <button type="button" class="btn btn-gold btn-sm" id="btn-resume-active-session">Continuar Mesa Ativa</button>
+        </div>
+      </section>
+
       <!-- Mode Selector Tabs -->
       <section class="lobby-modes">
         <div class="mode-tabs" role="tablist">
           <button class="mode-tab active" data-tab="cash" role="tab" aria-selected="true">
-            💵 Cash Game
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" stroke-linecap="round"/></svg>
+            <span>Cash Game</span>
           </button>
           <button class="mode-tab" data-tab="tournament" role="tab" aria-selected="false">
-            🏆 Torneios SNG &amp; MTT
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M8 21h8M12 17v4M6 4h12v5a6 6 0 0 1-12 0V4Z" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 6H3v2a3 3 0 0 0 3 3M18 6h3v2a3 3 0 0 1-3 3" stroke-linecap="round"/></svg>
+            <span>Torneios SNG &amp; MTT</span>
           </button>
           <button class="mode-tab" data-tab="training" role="tab" aria-selected="false">
-            🎓 Modo Treino GTO
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2 10 12 5l10 5-10 5-10-5Z" stroke-linejoin="round"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" stroke-linecap="round"/></svg>
+            <span>Modo Treino GTO</span>
           </button>
           <button class="mode-tab" data-tab="spot" role="tab" aria-selected="false">
-            🎯 Spot Trainer
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+            <span>Spot Trainer</span>
           </button>
           <button class="mode-tab" data-tab="arcade" role="tab" aria-selected="false">
-            ⚡ Arcade &amp; Boss Rush
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z" stroke-linejoin="round"/></svg>
+            <span>Arcade &amp; Boss Rush</span>
           </button>
           <button class="mode-tab" data-tab="lan" role="tab" aria-selected="false">
-            🌐 Multiplayer LAN
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span>Multiplayer LAN</span>
           </button>
         </div>
 
@@ -250,7 +292,7 @@
 
               <label class="checkbox-row">
                 <input type="checkbox" id="cash-run-it-twice" />
-                <span>⚡ Ativar Run It Twice (dividir pote em 2 boards no All-In)</span>
+                <span>Ativar Run It Twice (dividir pote em 2 boards no All-In)</span>
               </label>
 
               <button class="btn btn-primary btn-lg btn-block" id="btn-start-cash">
@@ -326,10 +368,10 @@
                 Pratique sem arriscar seu bankroll real. Você começa com <strong>100 BB virtuais</strong> e recebe análise Monte Carlo de equidade, pot odds, EV e nota estratégica após cada decisão.
               </p>
               <div class="training-features">
-                <div class="feature-item">⚡ Simulação Monte Carlo em tempo real</div>
-                <div class="feature-item">🎯 Recomendações de sizing e frequência GTO</div>
-                <div class="feature-item">📊 Avaliação pós-jogada: OPTIMAL / MISTAKE / BLUNDER</div>
-                <div class="feature-item">🐇 Rabbit Hunt disponível após Fold</div>
+                <div class="feature-item">Simulação Monte Carlo em tempo real</div>
+                <div class="feature-item">Recomendações de sizing e frequência GTO</div>
+                <div class="feature-item">Avaliação pós-jogada: OPTIMAL / MISTAKE / BLUNDER</div>
+                <div class="feature-item">Rabbit Hunt disponível após Fold</div>
               </div>
             </div>
 
@@ -409,33 +451,33 @@
           <div class="panel-grid">
             <div class="config-block arcade-card-aof">
               <div class="spot-badge">4-MAX TURBO • 10 BB</div>
-              <h3>🔥 All-In or Fold (Turbo)</h3>
+              <h3>All-In or Fold (Turbo)</h3>
               <p class="hint-text">
                 Adrenalina pura em mesa 4-Max com stacks de <strong>10 BB</strong> ($10 em blinds $0.50/$1). Apenas duas decisões existem: <strong>FOLD</strong> ou <strong>ALL-IN</strong>!
               </p>
               <div class="training-features">
-                <div class="feature-item">⚡ Ação instantânea sem limps ou mini-raises</div>
-                <div class="feature-item">🔥 Recarga automática de 10 BB ao zerar</div>
-                <div class="feature-item">🎯 Treine Nash Push/Fold na prática</div>
+                <div class="feature-item">Ação instantânea sem limps ou mini-raises</div>
+                <div class="feature-item">Recarga automática de 10 BB ao zerar</div>
+                <div class="feature-item">Treine Nash Push/Fold na prática</div>
               </div>
               <button type="button" class="btn btn-gold btn-lg btn-block" id="btn-start-aof">
-                🔥 Jogar All-In or Fold (Turbo)
+                Jogar All-In or Fold (Turbo)
               </button>
             </div>
 
             <div class="config-block arcade-card-boss">
               <div class="spot-badge">5 ESTÁGIOS • HEADS-UP</div>
-              <h3>👑 Boss Rush (Torre dos Mestres)</h3>
+              <h3>Boss Rush — Torre dos Mestres</h3>
               <p class="hint-text">
                 Enfrente 5 chefões em duelos Heads-Up de <strong>100 BB</strong>! Elimine um Boss para desbloquear o próximo andar da Torre até o <strong>Grandmaster GTO</strong>.
               </p>
               <div class="training-features">
-                <div class="feature-item">1️⃣ Guardião da Cidadela (NIT) → 2️⃣ Colosso Implacável</div>
-                <div class="feature-item">3️⃣ Estrategista de Elite (TAG) → 4️⃣ Fúria Neon (LAG)</div>
-                <div class="feature-item">5️⃣ Chefão Final: Grandmaster GTO 👑</div>
+                <div class="feature-item">01. Guardião da Cidadela (NIT) → 02. Colosso Implacável</div>
+                <div class="feature-item">03. Estrategista de Elite (TAG) → 04. Fúria Rubi (LAG)</div>
+                <div class="feature-item">05. Chefão Final: Grandmaster GTO</div>
               </div>
               <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-start-boss-rush">
-                👑 Iniciar Boss Rush (Torre dos Mestres)
+                Iniciar Boss Rush (Torre dos Mestres)
               </button>
             </div>
           </div>
@@ -448,11 +490,11 @@
               <span class="eyebrow">Sua Rede Local (Wi-Fi / LAN)</span>
               <div class="lan-url-row">
                 <code id="lan-primary-url">Detectando IP local...</code>
-                <button type="button" class="btn btn-outline btn-sm" id="btn-copy-lan-url">📋 Copiar Link</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-copy-lan-url">Copiar Link</button>
               </div>
               <span class="hint-text">Compartilhe este endereço com amigos na mesma rede para jogarem juntos em tempo real!</span>
             </div>
-            <button type="button" class="btn btn-neon-cyan btn-sm" id="btn-refresh-rooms">🔄 Atualizar Salas</button>
+            <button type="button" class="btn btn-neon-cyan btn-sm" id="btn-refresh-rooms">Atualizar Salas</button>
           </div>
 
           <div class="panel-grid">
@@ -639,7 +681,7 @@
               <div class="next-hand-summary" id="next-hand-summary">Mão finalizada.</div>
               <div class="next-hand-actions">
                 <button type="button" class="btn btn-neon-purple btn-sm" id="btn-rabbit-hunt" hidden>
-                  🐇 Rabbit Hunt
+                  Rabbit Hunt
                 </button>
                 <button type="button" class="btn btn-gold btn-lg" id="btn-next-hand">
                   Próxima Mão <kbd>Space</kbd>
@@ -659,14 +701,14 @@
         <aside class="coach-hud" id="coach-hud" hidden>
           <div class="coach-header">
             <div class="coach-title">
-              <span>🎓</span>
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" style="color:var(--gold-light);"><path d="M2 10 12 5l10 5-10 5-10-5Z" stroke-linejoin="round"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" stroke-linecap="round"/></svg>
               <h3>Coach GTO</h3>
             </div>
             <div class="coach-header-actions">
               <button type="button" class="btn-mini-neon" id="btn-open-ranges-hud" title="Abrir Matriz de Ranges 13×13">
                 13×13
               </button>
-              <button type="button" class="icon-btn-sm" id="btn-close-coach" title="Recolher Coach">✕</button>
+              <button type="button" class="icon-btn-sm" id="btn-close-coach" title="Recolher Coach" aria-label="Recolher Coach">✕</button>
             </div>
           </div>
 
@@ -773,7 +815,7 @@
     <div class="modal-backdrop" id="ranges-modal" hidden>
       <div class="modal-card modal-wide">
         <div class="modal-header">
-          <h3>📐 Matriz de Ranges Pré-Flop GTO (13×13)</h3>
+          <h3>Matriz de Ranges Pré-Flop GTO (13×13)</h3>
           <button type="button" class="icon-btn-sm" id="btn-close-ranges">✕</button>
         </div>
         <div class="modal-body">
@@ -812,7 +854,7 @@
     <div class="modal-backdrop" id="history-modal" hidden>
       <div class="modal-card modal-xl">
         <div class="modal-header">
-          <h3>📜 Histórico &amp; Replay Visual de Mãos</h3>
+          <h3>Histórico &amp; Replay Visual de Mãos</h3>
           <button type="button" class="icon-btn-sm" id="btn-close-history">✕</button>
         </div>
         <div class="modal-body">
@@ -823,7 +865,7 @@
               <button type="button" class="pill-btn" data-grade="MISTAKE">Mistakes</button>
               <button type="button" class="pill-btn" data-grade="BLUNDER">Blunders</button>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-hands">🔄 Atualizar</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-hands">Atualizar</button>
           </div>
 
           <div class="history-split">
@@ -875,7 +917,7 @@
     <div class="modal-backdrop" id="mtt-modal" hidden>
       <div class="modal-card modal-wide">
         <div class="modal-header">
-          <h3>🏆 Leaderboard do Torneio (MTT)</h3>
+          <h3>Leaderboard do Torneio (MTT)</h3>
           <button type="button" class="icon-btn-sm" id="btn-close-mtt">✕</button>
         </div>
         <div class="modal-body">

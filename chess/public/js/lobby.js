@@ -5,40 +5,57 @@
 import { api } from './api.js';
 import { showToast, confirmAction, escapeHtml } from './modals.js';
 
+const SVG_ICONS = {
+  swords: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/><line x1="5" x2="9" y1="14" y2="18"/><line x1="7" x2="4" y1="17" y2="20"/></svg>`,
+  crown: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7z"/><path d="M5 20h14"/></svg>`,
+  play: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
+  book: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>`,
+  bolt: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  trophy: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
+  history: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>`,
+  globe: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+  edit: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`,
+  shuffle: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" x2="21" y1="20" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" x2="21" y1="15" y2="21"/><line x1="4" x2="9" y1="4" y2="9"/></svg>`,
+  refresh: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
+  copy: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  plus: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`,
+  door: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>`,
+};
+
 export const BOTS = [
   {
     id: 'BEGINNER_800',
     name: 'Novato da Taverna',
     elo: 800,
-    icon: '🍺',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="10" fill="#1b202d" stroke="#78849e" stroke-width="1.5"/><circle cx="20" cy="14" r="4.5" fill="#cbd5e1"/><path d="M14 29c0-4.2 2.7-7.2 6-7.2s6 3 6 7.2H14z" fill="#94a3b8"/><path d="M12 31h16" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/></svg>`,
     desc: 'Comete imprecisões táticas ocasionais. Ideal para aquecer.',
   },
   {
     id: 'CLUB_1200',
     name: 'Jogador de Clube',
     elo: 1200,
-    icon: '♟️',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="10" fill="#17232c" stroke="#38bdf8" stroke-width="1.5"/><path d="M13 30h14l-1.5-5.5c2.2-2.6 2.5-7-.5-10.2-1.8-1.9-5-2.8-8-1.8l2 2.7-4 3.3 1.4 2.2 3.3-1.2-1.7 5L13 30z" fill="#7dd3fc" stroke="#e0f2fe" stroke-width="1" stroke-linejoin="round"/></svg>`,
     desc: 'Conhece aberturas básicas e pune peças penduradas.',
   },
   {
     id: 'ADVANCED_1600',
     name: 'Mestre Local',
     elo: 1600,
-    icon: '⚔️',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="10" fill="#162620" stroke="#10b981" stroke-width="1.5"/><path d="M20 9c3.5 3.4 5 7 5 11.2 0 3.1-2.2 5.3-5 5.3s-5-2.2-5-5.3c0-4.2 1.5-7.8 5-11.2z" fill="#34d399"/><path d="M13 30h14l-1.5-3.5h-11L13 30z" fill="#a7f3d0"/><circle cx="20" cy="17" r="1.8" fill="#064e3b"/></svg>`,
     desc: 'Calcula táticas de 2-3 lances com sólido jogo posicional.',
   },
   {
     id: 'MASTER_2000',
     name: 'Mestre FIDE',
     elo: 2000,
-    icon: '🛡️',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="10" fill="#261d14" stroke="#d99b38" stroke-width="1.5"/><path d="M13 12h3v3h2.5v-3h3v3H24v-3h3v6l-2 2v7l2 3H13l2-3v-7l-2-2v-6z" fill="#f3cf7a" stroke="#784c12" stroke-width="1" stroke-linejoin="round"/></svg>`,
     desc: 'Livro estendido, finais precisos e pressão constante.',
   },
   {
     id: 'GRANDMASTER_2400',
     name: 'Grande Mestre',
     elo: 2400,
-    icon: '👑',
+    icon: `<svg class="bot-emblem" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="gmBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3a280e"/><stop offset="100%" stop-color="#140f08"/></linearGradient></defs><rect x="2" y="2" width="36" height="36" rx="10" fill="url(#gmBg)" stroke="#f3cf7a" stroke-width="1.8"/><path d="M10 27 8 15l7 5 5-9 5 9 7-5-2 12H10z" fill="#f3cf7a"/><rect x="11" y="28.5" width="18" height="2.6" rx="1.3" fill="#e5b85c"/><circle cx="20" cy="10" r="1.8" fill="#fef3c7"/></svg>`,
     desc: 'Força máxima com Transposition Table e Quiescence profunda.',
   },
 ];
@@ -117,7 +134,7 @@ export class LobbyController {
               <h2 id="profile-username-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                 ${escapeHtml(p.username)}
               </h2>
-              <button id="btn-edit-username" class="icon-btn" title="Editar Nickname" style="padding:3px 7px;font-size:11px;">✏️</button>
+              <button id="btn-edit-username" class="icon-btn" title="Editar Nickname" style="padding:4px 7px;font-size:11px;">${SVG_ICONS.edit}</button>
             </div>
             <div style="font-size:12px;color:var(--neon-purple);font-weight:700;">
               Nível ${p.level} · Arena Challenger
@@ -146,7 +163,7 @@ export class LobbyController {
           </div>
           <div class="stat-box">
             <div class="label">Arena Coins</div>
-            <div class="value" style="color:var(--royal-gold);">${p.arena_coins} 🪙</div>
+            <div class="value" style="color:var(--royal-gold);">${p.arena_coins}</div>
           </div>
           <div class="stat-box">
             <div class="label">Precisão Média</div>
@@ -157,7 +174,7 @@ export class LobbyController {
         ${
           p.arena_coins < 200
             ? `<button id="btn-topup-coins" class="btn btn-gold btn-sm" type="button">
-                 🪙 Recarga Gratuita (+500 Arena Coins)
+                 ${SVG_ICONS.plus} Recarga Gratuita (+500 Arena Coins)
                </button>`
             : ''
         }
@@ -243,17 +260,17 @@ export class LobbyController {
       <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
         <defs>
           <linearGradient id="eloGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.38"/>
-            <stop offset="100%" stop-color="#00f0ff" stop-opacity="0.0"/>
+            <stop offset="0%" stop-color="#e5b85c" stop-opacity="0.34"/>
+            <stop offset="100%" stop-color="#e5b85c" stop-opacity="0.0"/>
           </linearGradient>
         </defs>
         <polygon points="${areaPoints}" fill="url(#eloGrad)" />
-        <polyline fill="none" stroke="#00f0ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}" />
+        <polyline fill="none" stroke="#e5b85c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}" />
         ${coords
           .map(
             (c, i) =>
               `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${i === coords.length - 1 ? 4 : 2.5}" fill="${
-                i === coords.length - 1 ? '#f5b942' : '#00f0ff'
+                i === coords.length - 1 ? '#f3cf7a' : '#e5b85c'
               }" />`
           )
           .join('')}
@@ -285,7 +302,7 @@ export class LobbyController {
     container.innerHTML = `
       <div class="glass-panel lobby-panel">
         <div class="section-header">
-          <h2 class="section-title">⚔️ Duelo na Arena & Coach IA</h2>
+          <h2 class="section-title">${SVG_ICONS.swords} Duelo na Arena &amp; Coach IA</h2>
           <span style="font-size:12px;color:var(--text-secondary);">Motor FIDE 60fps · 5 Níveis</span>
         </div>
 
@@ -294,7 +311,7 @@ export class LobbyController {
             (b) => `
             <div class="bot-card ${this.selectedBot === b.id ? 'selected' : ''}" data-bot="${b.id}">
               <div class="bot-header">
-                <span style="font-size:22px;">${b.icon}</span>
+                <div class="bot-emblem-wrap">${b.icon}</div>
                 <span class="elo-badge">${b.elo} ELO</span>
               </div>
               <div style="font-weight:800;font-size:15px;">${escapeHtml(b.name)}</div>
@@ -309,7 +326,7 @@ export class LobbyController {
             <label>Cor das Peças</label>
             <div class="segmented-control">
               <button class="seg-btn ${this.selectedColor === 'w' ? 'active' : ''}" data-color="w" type="button">♔ Brancas</button>
-              <button class="seg-btn ${this.selectedColor === 'random' ? 'active' : ''}" data-color="random" type="button">🎲 Aleatório</button>
+              <button class="seg-btn ${this.selectedColor === 'random' ? 'active' : ''}" data-color="random" type="button">${SVG_ICONS.shuffle} Aleatório</button>
               <button class="seg-btn ${this.selectedColor === 'b' ? 'active' : ''}" data-color="b" type="button">♚ Pretas</button>
             </div>
           </div>
@@ -330,7 +347,7 @@ export class LobbyController {
             <label class="toggle-switch">
               <input id="toggle-coach-lobby" type="checkbox" ${this.coachEnabled ? 'checked' : ''} />
               <div>
-                <div style="font-weight:700;font-size:13px;color:var(--neon-cyan);">🧠 Ativar Coach IA em Tempo Real</div>
+                <div style="font-weight:700;font-size:13px;color:var(--neon-cyan);">Ativar Coach IA em Tempo Real</div>
                 <div style="font-size:11px;color:var(--text-muted);">Barra de avaliação, classificação de lances e setas táticas</div>
               </div>
             </label>
@@ -338,26 +355,26 @@ export class LobbyController {
             <label class="toggle-switch">
               <input id="toggle-chess960-lobby" type="checkbox" ${this.chess960Enabled ? 'checked' : ''} />
               <div>
-                <div style="font-weight:700;font-size:13px;color:var(--royal-gold);">🎲 Chess960 (Fischer Random)</div>
+                <div style="font-weight:700;font-size:13px;color:var(--royal-gold);">Chess960 (Fischer Random)</div>
                 <div style="font-size:11px;color:var(--text-muted);">Posição inicial aleatória das peças</div>
               </div>
             </label>
           </div>
 
           <button id="btn-launch-duel" class="btn btn-primary" type="button" style="padding:12px 28px;font-size:14px;">
-            🚀 Iniciar Partida
+            ${SVG_ICONS.play} Iniciar Partida
           </button>
         </div>
 
         <div class="glass-panel-neon" style="margin-top:18px;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
           <div>
-            <div style="font-weight:800;font-size:15px;color:var(--royal-gold);">👑 Boss Rush — Torre dos Mestres (5 Mestres)</div>
+            <div style="font-weight:800;font-size:15px;color:var(--royal-gold);display:flex;align-items:center;gap:7px;">${SVG_ICONS.crown} Boss Rush — Torre dos Mestres (5 Mestres)</div>
             <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-              Enfrente sequencialmente 800 → 1200 → 1600 → 2000 → 2400 ELO com 3 vidas (❤️❤️❤️).
+              Enfrente sequencialmente 800 → 1200 → 1600 → 2000 → 2400 ELO com 3 vidas.
             </div>
           </div>
           <button id="btn-start-boss-rush" class="btn btn-gold" type="button" style="padding:10px 22px;font-size:13px;">
-            👑 Boss Rush (5 Mestres)
+            ${SVG_ICONS.crown} Boss Rush (5 Mestres)
           </button>
         </div>
       </div>
@@ -415,7 +432,7 @@ export class LobbyController {
       container.innerHTML = `
         <div class="glass-panel lobby-panel">
           <div class="section-header">
-            <h2 class="section-title">📖 Treino de Aberturas (ECO)</h2>
+            <h2 class="section-title">${SVG_ICONS.book} Treino de Aberturas (ECO)</h2>
             <span style="font-size:12px;color:var(--text-secondary);">Pratique linhas principais com feedback instantâneo</span>
           </div>
           <div class="cards-grid">
@@ -470,7 +487,7 @@ export class LobbyController {
       container.innerHTML = `
         <div class="glass-panel lobby-panel">
           <div class="section-header">
-            <h2 class="section-title">🧩 Puzzles Táticos</h2>
+            <h2 class="section-title">${SVG_ICONS.bolt} Puzzles Táticos</h2>
             <span class="elo-badge">Rating Tático: ${stats.tacticalRating}</span>
           </div>
 
@@ -499,19 +516,19 @@ export class LobbyController {
 
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
             <button id="btn-start-puzzle" class="btn btn-purple" type="button" style="padding:12px 26px;">
-              ⚡ Iniciar Desafio Tático
+              ${SVG_ICONS.bolt} Iniciar Desafio Tático
             </button>
           </div>
 
           <div class="glass-panel-neon" style="margin-top:20px;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
             <div>
-              <div style="font-weight:800;font-size:15px;color:var(--neon-cyan);">⚡ Puzzle Rush (3 min / 3 vidas)</div>
+              <div style="font-weight:800;font-size:15px;color:var(--neon-cyan);display:flex;align-items:center;gap:7px;">${SVG_ICONS.bolt} Puzzle Rush (3 min / 3 vidas)</div>
               <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-                Sobrevivência tática: resolva o máximo de puzzles em 3:00 com ❤️❤️❤️. Recorde atual: <strong style="color:var(--royal-gold);">${Number(localStorage.getItem('rca_puzzle_rush_best') || 0)} pts</strong>
+                Sobrevivência tática: resolva o máximo de puzzles em 3:00 com 3 vidas. Recorde atual: <strong style="color:var(--royal-gold);">${Number(localStorage.getItem('rca_puzzle_rush_best') || 0)} pts</strong>
               </div>
             </div>
             <button id="btn-start-puzzle-rush" class="btn btn-primary" type="button" style="padding:10px 22px;font-size:13px;">
-              ⚡ Puzzle Rush (3 min / 3 vidas)
+              ${SVG_ICONS.bolt} Puzzle Rush (3 min / 3 vidas)
             </button>
           </div>
         </div>
@@ -633,7 +650,7 @@ export class LobbyController {
               </div>
             </div>
             <button id="btn-create-tourn" class="btn btn-gold" type="button" style="margin-top:14px;">
-              🏆 Inscrever-se & Iniciar Torneio
+              ${SVG_ICONS.trophy} Inscrever-se &amp; Iniciar Torneio
             </button>
           </div>
         `;
@@ -642,7 +659,7 @@ export class LobbyController {
       container.innerHTML = `
         <div class="glass-panel lobby-panel">
           <div class="section-header">
-            <h2 class="section-title">🏆 Campeonatos & Torneios Suíços</h2>
+            <h2 class="section-title">${SVG_ICONS.trophy} Campeonatos &amp; Torneios Suíços</h2>
             <span style="font-size:12px;color:var(--royal-gold);">Premiação 1º: 50% · 2º: 30% · 3º: 20%</span>
           </div>
           ${activeHtml}
@@ -728,7 +745,7 @@ export class LobbyController {
       container.innerHTML = `
         <div class="glass-panel lobby-panel">
           <div class="section-header">
-            <h2 class="section-title">📜 Histórico & Replay (${total})</h2>
+            <h2 class="section-title">${SVG_ICONS.history} Histórico &amp; Replay (${total})</h2>
           </div>
           ${
             (games || []).length === 0
@@ -795,16 +812,16 @@ export class LobbyController {
       container.innerHTML = `
         <div class="glass-panel lobby-panel">
           <div class="section-header">
-            <h2 class="section-title">🌐 Multiplayer LAN (SSE Tempo Real)</h2>
-            <button id="btn-refresh-lan" class="btn btn-ghost btn-sm" type="button">🔄 Atualizar</button>
+            <h2 class="section-title">${SVG_ICONS.globe} Multiplayer LAN (SSE Tempo Real)</h2>
+            <button id="btn-refresh-lan" class="btn btn-ghost btn-sm" type="button">${SVG_ICONS.refresh} Atualizar</button>
           </div>
 
-          <div style="padding:12px 14px;border-radius:var(--radius-md);background:rgba(0,240,255,0.08);border:1px solid var(--border-neon);margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+          <div style="padding:12px 14px;border-radius:var(--radius-md);background:rgba(229,184,92,0.08);border:1px solid var(--border-neon);margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
             <div>
               <div style="font-size:11px;color:var(--neon-cyan);font-weight:700;text-transform:uppercase;">Endereço na Rede Local (Wi-Fi / LAN)</div>
               <div style="font-family:var(--font-mono);font-size:14px;font-weight:700;">${escapeHtml(lanUrl)}</div>
             </div>
-            <button id="btn-copy-lan-url" class="btn btn-primary btn-sm" type="button">📋 Copiar Link</button>
+            <button id="btn-copy-lan-url" class="btn btn-primary btn-sm" type="button">${SVG_ICONS.copy} Copiar Link</button>
           </div>
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-bottom:20px;">
@@ -822,7 +839,7 @@ export class LobbyController {
                   ${TIME_CONTROLS.map((tc) => `<option value="${tc.id}">${tc.label}</option>`).join('')}
                 </select>
               </div>
-              <button id="btn-create-room" class="btn btn-primary" type="button" style="margin-top:6px;">➕ Criar Sala</button>
+              <button id="btn-create-room" class="btn btn-primary" type="button" style="margin-top:6px;">${SVG_ICONS.plus} Criar Sala</button>
             </div>
 
             <div class="mode-card" style="cursor:default;">
@@ -831,7 +848,7 @@ export class LobbyController {
               <input id="lan-guest-name" class="input-field" value="${escapeHtml(defaultName)}" />
               <label style="font-size:11px;color:var(--text-muted);">Código da Sala (6 caracteres)</label>
               <input id="lan-join-code" class="input-field" placeholder="Ex: ABC123" maxlength="6" style="text-transform:uppercase;font-family:var(--font-mono);" />
-              <button id="btn-join-room" class="btn btn-purple" type="button" style="margin-top:6px;">🚪 Entrar na Sala</button>
+              <button id="btn-join-room" class="btn btn-purple" type="button" style="margin-top:6px;">${SVG_ICONS.door} Entrar na Sala</button>
             </div>
           </div>
 

@@ -12,6 +12,16 @@ import { handleArenaApi } from './arena/arenaRouter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORTAL_DIR = path.join(__dirname, 'portal');
+const ASSETS_DIR = path.join(__dirname, 'src', 'assets', 'images');
+
+const ASSET_MIME_TYPES = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.css': 'text/css; charset=utf-8',
+};
 
 function getLanUrls(port) {
   const urls = [`http://localhost:${port}`];
@@ -40,6 +50,22 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
       return handleArenaApi(req, res, url);
     }
 
+    if (rawUrl.startsWith('/assets/')) {
+      const reqPath = decodeURIComponent(rawUrl.slice('/assets/'.length).split('?')[0]);
+      const safeName = path.basename(reqPath);
+      const filePath = path.join(ASSETS_DIR, safeName);
+      if (filePath.startsWith(ASSETS_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        const ext = path.extname(filePath).toLowerCase();
+        res.writeHead(200, {
+          'Content-Type': ASSET_MIME_TYPES[ext] || 'application/octet-stream',
+          'Cache-Control': 'public, max-age=86400',
+        });
+        return fs.createReadStream(filePath).pipe(res);
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Asset Not Found');
+    }
+
     if (rawUrl === '/poker') {
       res.writeHead(302, { Location: '/poker/' });
       return res.end();
@@ -66,6 +92,30 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
     if (rawUrl.startsWith('/checkers/')) {
       req.url = rawUrl.slice('/checkers'.length) || '/';
       return checkersServer.emit('request', req, res);
+    }
+
+    const pwaFiles = {
+      '/manifest.json': { file: 'manifest.json', type: 'application/manifest+json; charset=utf-8', cache: 'no-cache' },
+      '/sw.js': { file: 'sw.js', type: 'application/javascript; charset=utf-8', cache: 'no-cache', swHeader: true },
+      '/icon.svg': { file: 'icon.svg', type: 'image/svg+xml', cache: 'public, max-age=86400' },
+      '/pwa-192x192.png': { file: 'pwa-192x192.png', type: 'image/png', cache: 'public, max-age=86400' },
+      '/pwa-512x512.png': { file: 'pwa-512x512.png', type: 'image/png', cache: 'public, max-age=86400' },
+      '/pwa-maskable-512x512.png': { file: 'pwa-maskable-512x512.png', type: 'image/png', cache: 'public, max-age=86400' },
+      '/apple-touch-icon.png': { file: 'apple-touch-icon.png', type: 'image/png', cache: 'public, max-age=86400' },
+    };
+    const cleanUrl = rawUrl.split('?')[0];
+    if (pwaFiles[cleanUrl]) {
+      const entry = pwaFiles[cleanUrl];
+      const pwaPath = path.join(PORTAL_DIR, 'pwa', entry.file);
+      if (fs.existsSync(pwaPath)) {
+        const headers = {
+          'Content-Type': entry.type,
+          'Cache-Control': entry.cache,
+        };
+        if (entry.swHeader) headers['Service-Worker-Allowed'] = '/';
+        res.writeHead(200, headers);
+        return fs.createReadStream(pwaPath).pipe(res);
+      }
     }
 
     if (rawUrl === '/' || rawUrl === '/index.html') {

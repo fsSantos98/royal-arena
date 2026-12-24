@@ -187,7 +187,17 @@ export class TableRenderer {
   }
 
   _renderPots(state) {
-    document.getElementById('total-pot-value').textContent = this.formatAmount(state.totalPot, state);
+    const potEl = document.getElementById('total-pot-value');
+    const nextText = this.formatAmount(state.totalPot, state);
+    if (potEl.textContent && potEl.textContent !== nextText && Number(state.totalPot) > 0) {
+      const badge = potEl.closest('.main-pot-badge');
+      if (badge) {
+        badge.classList.remove('pot-pulsing');
+        void badge.offsetWidth;
+        badge.classList.add('pot-pulsing');
+      }
+    }
+    potEl.textContent = nextText;
 
     const sidePotsRow = document.getElementById('side-pots-row');
     const pots = state.pots || [];

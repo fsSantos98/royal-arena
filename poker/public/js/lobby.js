@@ -25,14 +25,16 @@ export function formatMoney(val) {
 }
 
 export class LobbyController {
-  constructor({ onGameStarted, onLanJoined, onOpenHistory, onOpenRanges, showToast }) {
+  constructor({ onGameStarted, onResumeSession, onLanJoined, onOpenHistory, onOpenRanges, showToast }) {
     this.onGameStarted = onGameStarted;
+    this.onResumeSession = onResumeSession;
     this.onLanJoined = onLanJoined;
     this.onOpenHistory = onOpenHistory;
     this.onOpenRanges = onOpenRanges;
     this.showToast = showToast;
     this.selectedTournamentBuyIn = 50;
     this.wallet = null;
+    this.activeGameState = null;
     this.chartPoints = [];
     this.chartCoords = [];
 
@@ -66,6 +68,25 @@ export class LobbyController {
     });
     document.getElementById('btn-open-ranges-lobby')?.addEventListener('click', () => {
       if (this.onOpenRanges) this.onOpenRanges();
+    });
+
+    // Resume active session banner
+    document.getElementById('btn-resume-active-session')?.addEventListener('click', async () => {
+      if (this.activeGameState && this.onResumeSession) {
+        this.onResumeSession(this.activeGameState);
+        return;
+      }
+      try {
+        const res = await api.getGameState();
+        if (res.gameState && this.onResumeSession) {
+          this.setActiveSession(res.gameState);
+          this.onResumeSession(res.gameState);
+        } else {
+          this.hideActiveSession();
+        }
+      } catch (err) {
+        this.showToast(err.message, 'error');
+      }
     });
 
     // Top-up buttons
@@ -307,15 +328,60 @@ export class LobbyController {
     displayEl.textContent = formatMoney(bounds.def);
   }
 
+  setActiveSession(gameState) {
+    this.activeGameState = gameState || null;
+    const banner = document.getElementById('poker-resume-banner');
+    if (!banner) return;
+    if (!gameState) {
+      banner.hidden = true;
+      return;
+    }
+    const titleEl = document.getElementById('poker-resume-title');
+    const metaEl = document.getElementById('poker-resume-meta');
+    const modeLabel = gameState.mode === 'TOURNAMENT'
+      ? 'Torneio em andamento'
+      : gameState.mode === 'BOSS_RUSH'
+        ? 'Boss Rush em andamento'
+        : gameState.mode === 'TRAINING'
+          ? 'Treino GTO em andamento'
+          : 'Cash Game em andamento';
+    const handNum = gameState.handNumber ? `Mão #${gameState.handNumber}` : 'Sessão ativa';
+    const human = (gameState.players || []).find((p) => p.isHuman);
+    const stackTxt = human ? ` • Stack ${formatMoney(human.stack)}` : '';
+    if (titleEl) titleEl.textContent = modeLabel;
+    if (metaEl) metaEl.textContent = `${handNum}${stackTxt} — Clique para retornar à mesa.`;
+    banner.hidden = false;
+  }
+
+  hideActiveSession() {
+    this.setActiveSession(null);
+  }
+
   async _startSession(payload, btnId) {
     const btn = btnId ? document.getElementById(btnId) : null;
     if (btn) btn.disabled = true;
     try {
       const res = await api.startGame(payload);
       if (res.wallet) this.renderWallet(res.wallet);
+      this.hideActiveSession();
       this.onGameStarted(res.gameState, res.wallet);
     } catch (err) {
-      this.showToast(err.message, 'error');
+      const msg = String(err.message || '');
+      const isConflict = err.status === 409 || /ativa|active|já existe/i.test(msg);
+      if (isConflict) {
+        try {
+          const stateRes = await api.getGameState();
+          if (stateRes.gameState) {
+            this.setActiveSession(stateRes.gameState);
+            this.showToast('Você já possui uma mesa ativa — use "Continuar Mesa Ativa".', 'info');
+            document.getElementById('poker-resume-banner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        } catch {
+          // fallback toast below
+        }
+      }
+      this.showToast(msg, 'error');
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -388,8 +454,8 @@ export class LobbyController {
 
     // Area fill
     const grad = ctx.createLinearGradient(0, padY, 0, h - padY);
-    grad.addColorStop(0, 'rgba(0, 240, 255, 0.34)');
-    grad.addColorStop(1, 'rgba(168, 85, 247, 0.02)');
+    grad.addColorStop(0, 'rgba(16, 185, 129, 0.34)');
+    grad.addColorStop(1, 'rgba(16, 185, 129, 0.02)');
 
     ctx.beginPath();
     ctx.moveTo(coords[0].x, h - padY);
@@ -399,15 +465,15 @@ export class LobbyController {
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Neon Line
+    // Chart Line
     ctx.beginPath();
     coords.forEach((pt, idx) => {
       if (idx === 0) ctx.moveTo(pt.x, pt.y);
       else ctx.lineTo(pt.x, pt.y);
     });
-    ctx.strokeStyle = '#00f0ff';
+    ctx.strokeStyle = '#10b981';
     ctx.lineWidth = 2.5;
-    ctx.shadowColor = 'rgba(0, 240, 255, 0.65)';
+    ctx.shadowColor = 'rgba(16, 185, 129, 0.45)';
     ctx.shadowBlur = 8;
     ctx.stroke();
     ctx.shadowBlur = 0;
@@ -417,7 +483,7 @@ export class LobbyController {
       const isLast = idx === coords.length - 1;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, isLast ? 4.5 : 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = isLast ? '#f5b942' : '#00f0ff';
+      ctx.fillStyle = isLast ? '#e5b85c' : '#34d399';
       ctx.fill();
     });
 

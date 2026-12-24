@@ -123,6 +123,25 @@ class RoyalChessApp {
     document.getElementById('btn-rep-next')?.addEventListener('click', () => this.stepPly(1));
     document.getElementById('btn-rep-end')?.addEventListener('click', () => this.jumpToPly(null));
     document.getElementById('btn-copy-pgn')?.addEventListener('click', () => this.copyPgn());
+
+    // Mobile collapsible sidebar drawer (Coach IA & Moves)
+    const mobileToggle = document.getElementById('btn-mobile-sidebar-toggle');
+    const sidebar = document.getElementById('arena-sidebar');
+    mobileToggle?.addEventListener('click', () => {
+      if (!sidebar) return;
+      const isOpen = sidebar.classList.toggle('mobile-open');
+      mobileToggle.setAttribute('aria-expanded', String(isOpen));
+    });
+
+    // Focus Mode (Tela Cheia)
+    const toggleFocus = (force) => {
+      const next = typeof force === 'boolean' ? force : !document.body.classList.contains('focus-mode');
+      document.body.classList.toggle('focus-mode', next);
+      document.getElementById('btn-focus-mode')?.classList.toggle('active', next);
+    };
+    document.getElementById('btn-focus-mode')?.addEventListener('click', () => toggleFocus());
+    document.getElementById('btn-focus-exit')?.addEventListener('click', () => toggleFocus(false));
+    this._syncUnifiedArenaProfile();
   }
 
   _initThemeAndSound() {
@@ -143,12 +162,16 @@ class RoyalChessApp {
 
     const syncMuteUi = () => {
       if (!muteBtn) return;
-      muteBtn.textContent = sound.muted ? '🔇 Mudo' : '🔊 Som';
+      muteBtn.innerHTML = sound.muted
+        ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg> Mudo'
+        : '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> Som';
       muteBtn.classList.toggle('active', !sound.muted);
     };
     const syncMusicUi = () => {
       if (!musicBtn) return;
-      musicBtn.textContent = sound.musicEnabled ? '🎵 Tocando' : '🎵 Lo-Fi';
+      musicBtn.innerHTML = sound.musicEnabled
+        ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg> Tocando'
+        : '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg> Lo-Fi';
       musicBtn.classList.toggle('active', sound.musicEnabled && !sound.muted);
     };
 
@@ -192,20 +215,40 @@ class RoyalChessApp {
     });
   }
 
+  async _syncUnifiedArenaProfile() {
+    try {
+      const res = await fetch('/api/arena/summary');
+      if (!res.ok) return;
+      const data = await res.json();
+      const nick = data?.profile?.nickname;
+      if (nick) {
+        this._arenaNickname = nick;
+        const u = document.getElementById('top-username');
+        if (u) u.textContent = nick;
+      }
+    } catch {
+      // Optional unified sync
+    }
+  }
+
   updateTopbarProfile(profile) {
     if (!profile) return;
     const set = (id, text) => {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
-    set('top-username', profile.username);
+    set('top-username', this._arenaNickname || profile.username);
     set('top-elo', `${profile.elo_rating} ELO`);
-    set('top-coins', `${profile.arena_coins} 🪙`);
+    set('top-coins', `${profile.arena_coins} Cr`);
     set('top-lvl', `Nv ${profile.level}`);
   }
 
   switchView(viewName) {
     this.view = viewName;
+    if (viewName !== 'arena') {
+      document.body.classList.remove('focus-mode');
+      document.getElementById('btn-focus-mode')?.classList.remove('active');
+    }
     document.getElementById('lobby-view')?.classList.toggle('hidden', viewName !== 'lobby');
     document.getElementById('arena-view')?.classList.toggle('hidden', viewName !== 'arena');
   }
@@ -1061,6 +1104,8 @@ class RoyalChessApp {
       }
 
       showGameOverModal(state, {
+        evalHistory: this._evalHistory || [],
+        onJumpPly: (ply) => this.jumpToPly(ply),
         onRematch:
           this.sessionType === 'GAME'
             ? () =>
@@ -1142,14 +1187,19 @@ class RoyalChessApp {
         ? `<div class="bot-speech-bubble mood-${escapeHtml(state.botReaction.mood || 'neutral')}" title="${escapeHtml(state.botReaction.text)}">💬 ${escapeHtml(state.botReaction.text)}</div>`
         : '';
 
+    const displayName = !p.isBot && this._arenaNickname && color === state.playerColor ? this._arenaNickname : p.name;
+    const avatarSvg = p.isBot
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.4 8.5 8 9.5 4.6-1 8-4.5 8-9.5V7l-8-4Z"/><circle cx="12" cy="11" r="2.4"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>';
+
     el.innerHTML = `
       <div class="player-info">
-        <div class="player-avatar">${p.isBot ? '🤖' : color === 'w' ? '♔' : '♚'}</div>
+        <div class="player-avatar">${avatarSvg}</div>
         <div class="player-meta">
           <div class="player-name-line">
-            <span>${escapeHtml(p.name)}</span>
+            <span>${escapeHtml(displayName)}</span>
             <span class="elo-badge">${p.elo}</span>
-            ${state.variant === 'CHESS960' && color === 'w' ? `<span class="elo-badge" style="color:var(--royal-gold);border-color:var(--royal-gold);">🎲 960</span>` : ''}
+            ${state.variant === 'CHESS960' && color === 'w' ? `<span class="elo-badge" style="color:var(--royal-gold);border-color:var(--royal-gold);">960</span>` : ''}
           </div>
           <div class="captured-row">
             ${capturedList.map((pc) => `<span>${PIECE_UNICODE[pc.toLowerCase()] || pc}</span>`).join('')}
@@ -1226,6 +1276,25 @@ class RoyalChessApp {
     const whiteAhead = (coach?.evalCp ?? 0) >= 0;
     bottomText.textContent = whiteAhead ? label : '';
     topText.textContent = !whiteAhead ? label : '';
+    const mobilePill = document.getElementById('eval-mobile-pill');
+    if (mobilePill) mobilePill.textContent = label;
+
+    // Subtle check/checkmate board glow pulse
+    const boardFrame = document.querySelector('#arena-view .board-frame');
+    if (boardFrame) {
+      boardFrame.classList.toggle('has-check', Boolean(this.chessState?.inCheck || this.chessState?.check));
+    }
+
+    // Track evaluation history per ply for post-game advantage chart
+    const movesLen = Array.isArray(this.chessState?.moves) ? this.chessState.moves.length : 0;
+    if (movesLen === 0) {
+      this._evalHistory = [];
+    } else if (typeof coach?.evalCp === 'number') {
+      if (!Array.isArray(this._evalHistory)) this._evalHistory = [];
+      const existing = this._evalHistory.find((e) => e.ply === movesLen);
+      if (existing) existing.evalCp = coach.evalCp;
+      else this._evalHistory.push({ ply: movesLen, evalCp: coach.evalCp });
+    }
   }
 
   renderCoachPanel() {

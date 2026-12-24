@@ -85,25 +85,25 @@ export function getCheckersPieceSvg(piece, animateCrown = false) {
   const isKing = isKingPiece(piece);
   const uid = isWhite ? 'w' : 'b';
 
-  const outerRim = isWhite ? '#00f5d4' : '#a855f7';
+  const outerRim = isWhite ? '#e5b85c' : '#f43f5e';
   const gradStops = isWhite
-    ? `<stop offset="0%" stop-color="#ffffff"/><stop offset="45%" stop-color="#d7f6fc"/><stop offset="100%" stop-color="#5cc8de"/>`
-    : `<stop offset="0%" stop-color="#4c2c7a"/><stop offset="55%" stop-color="#1e1336"/><stop offset="100%" stop-color="#090612"/>`;
-  const innerStroke = isWhite ? 'rgba(0, 140, 170, 0.45)' : 'rgba(192, 132, 252, 0.45)';
-  const centerFill = isWhite ? 'rgba(0, 245, 212, 0.14)' : 'rgba(168, 85, 247, 0.16)';
+    ? `<stop offset="0%" stop-color="#fffdf9"/><stop offset="48%" stop-color="#efe3cf"/><stop offset="100%" stop-color="#bda37c"/>`
+    : `<stop offset="0%" stop-color="#9f1239"/><stop offset="52%" stop-color="#4c0519"/><stop offset="100%" stop-color="#19040a"/>`;
+  const innerStroke = isWhite ? 'rgba(138, 102, 42, 0.45)' : 'rgba(229, 184, 92, 0.48)';
+  const centerFill = isWhite ? 'rgba(229, 184, 92, 0.14)' : 'rgba(244, 63, 94, 0.16)';
 
   const kingStack = isKing
-    ? `<ellipse cx="50" cy="56" rx="41" ry="41" fill="none" stroke="#f5c451" stroke-width="3.2" opacity="0.72"/>`
+    ? `<ellipse cx="50" cy="56" rx="41" ry="41" fill="none" stroke="#e5b85c" stroke-width="3.2" opacity="0.78"/>`
     : '';
 
   const crownSvg = isKing
     ? `<g class="king-crown-svg ${animateCrown ? 'anim-crown-burst' : ''}">
          <path d="M29 61 L33 36 L43 47 L50 32 L57 47 L67 36 L71 61 Z"
                fill="url(#crownGrad-${uid})" stroke="#fff7cc" stroke-width="1.8" stroke-linejoin="round"/>
-         <rect x="29" y="62.5" width="42" height="5" rx="2.5" fill="#f5c451" stroke="#fff7cc" stroke-width="1"/>
-         <circle cx="33" cy="34.5" r="2.6" fill="#00f5d4"/>
+         <rect x="29" y="62.5" width="42" height="5" rx="2.5" fill="#e5b85c" stroke="#fff7cc" stroke-width="1"/>
+         <circle cx="33" cy="34.5" r="2.6" fill="#f43f5e"/>
          <circle cx="50" cy="30.5" r="3.1" fill="#fff7cc"/>
-         <circle cx="67" cy="34.5" r="2.6" fill="#00f5d4"/>
+         <circle cx="67" cy="34.5" r="2.6" fill="#f43f5e"/>
        </g>`
     : '';
 
@@ -608,7 +608,7 @@ export class CheckersBoardView {
     const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
     poly.setAttribute('points', polyPts);
     poly.setAttribute('fill', 'none');
-    poly.setAttribute('stroke', move?.captures?.length ? '#f5c451' : '#00f5d4');
+    poly.setAttribute('stroke', move?.captures?.length ? '#e5b85c' : '#f43f5e');
     poly.setAttribute('stroke-width', '9');
     poly.setAttribute('stroke-linecap', 'round');
     poly.setAttribute('stroke-linejoin', 'round');

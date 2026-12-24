@@ -31,6 +31,7 @@ class PokerApp {
 
     this.lobby = new LobbyController({
       onGameStarted: (gameState, wallet) => this.enterTable(gameState, wallet),
+      onResumeSession: (gameState) => this.enterTable(gameState),
       onLanJoined: (room, playerId, gameState) => this.enterLanTable(room, playerId, gameState),
       onOpenHistory: () => this.modals.openHistoryModal(),
       onOpenRanges: () => this.modals.openRangesModal(),
@@ -98,11 +99,20 @@ class PokerApp {
       }
     });
 
+    // Focus Mode (Tela Cheia)
+    const toggleFocus = (force) => {
+      const next = typeof force === 'boolean' ? force : !document.body.classList.contains('focus-mode');
+      document.body.classList.toggle('focus-mode', next);
+      document.getElementById('btn-focus-mode')?.classList.toggle('active', next);
+    };
+    document.getElementById('btn-focus-mode')?.addEventListener('click', () => toggleFocus());
+    document.getElementById('btn-focus-exit')?.addEventListener('click', () => toggleFocus(false));
+
     // Music toggle (Synthwave / Lo-Fi)
     document.getElementById('btn-music')?.addEventListener('click', () => {
       const enabled = sound.toggleMusic();
       this._syncMusicIcon();
-      this.showToast(enabled ? '🎵 Música Synthwave / Lo-Fi ligada!' : '🎵 Música desligada.', 'info');
+      this.showToast(enabled ? 'Música Synthwave / Lo-Fi ligada!' : 'Música desligada.', 'info');
     });
 
     // Sound toggle
@@ -242,7 +252,11 @@ class PokerApp {
   }
 
   _syncSoundIcon() {
-    document.getElementById('sound-icon').textContent = sound.isMuted() ? '🔇' : '🔊';
+    const el = document.getElementById('sound-icon');
+    if (!el) return;
+    el.innerHTML = sound.isMuted()
+      ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 5 6 9H2v6h4l5 4V5Z" stroke-linejoin="round"/><path d="m22 9-6 6M16 9l6 6" stroke-linecap="round"/></svg>'
+      : '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 5 6 9H2v6h4l5 4V5Z" stroke-linejoin="round"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" stroke-linecap="round"/></svg>';
   }
 
   _syncMusicIcon() {
@@ -250,7 +264,9 @@ class PokerApp {
     const icon = document.getElementById('music-icon');
     const active = sound.isMusicEnabled();
     if (btn) btn.classList.toggle('active', active);
-    if (icon) icon.textContent = active ? '🎶' : '🎵';
+    if (icon) {
+      icon.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 18V5l12-2v13" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+    }
   }
 
   showLobby() {
@@ -266,10 +282,21 @@ class PokerApp {
     document.getElementById('btn-rit-toggle').hidden = true;
     document.getElementById('btn-speed').hidden = true;
     document.getElementById('btn-coach-toggle').hidden = true;
+    const focusBtn = document.getElementById('btn-focus-mode');
+    if (focusBtn) {
+      focusBtn.hidden = true;
+      focusBtn.classList.remove('active');
+    }
+    document.body.classList.remove('focus-mode');
     document.getElementById('btn-rebuy-open').hidden = true;
     document.getElementById('btn-cashout').hidden = true;
 
     this.lobby.loadWallet();
+    api.getGameState().then((res) => {
+      this.lobby.setActiveSession(res?.gameState || null);
+    }).catch(() => {
+      this.lobby.hideActiveSession();
+    });
   }
 
   enterTable(gameState, wallet) {
@@ -292,6 +319,8 @@ class PokerApp {
     const coachBtn = document.getElementById('btn-coach-toggle');
     coachBtn.hidden = !gameState.coachEnabled;
     coachBtn.classList.toggle('active', this.coachVisible);
+    const focusBtn = document.getElementById('btn-focus-mode');
+    if (focusBtn) focusBtn.hidden = false;
 
     this.tableRenderer.resetHandTracking();
     this._updateState(gameState);
@@ -337,6 +366,8 @@ class PokerApp {
     document.getElementById('lan-room-badge').hidden = false;
     document.getElementById('lan-room-label').textContent = `LAN: ${room.code}`;
     document.getElementById('btn-speed').hidden = true;
+    const focusBtnLan = document.getElementById('btn-focus-mode');
+    if (focusBtnLan) focusBtnLan.hidden = false;
     document.getElementById('btn-coach-toggle').hidden = true;
     document.getElementById('btn-rit-toggle').hidden = true;
     document.getElementById('btn-cashout').hidden = false;

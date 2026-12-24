@@ -3,6 +3,7 @@
  */
 
 import { SAFE_INDICES, FINISH_REL_POS, TRACK_LENGTH, toAbsTrackIndex } from './boardCoords.js';
+import { areTeammates } from './rules.js';
 
 export const BOT_PROFILES = {
   casual: {
@@ -29,7 +30,7 @@ function countNearbyThreats(state, color, absIdx) {
   if (absIdx === null || SAFE_INDICES.has(absIdx)) return 0;
   let threats = 0;
   for (const t of state.tokens) {
-    if (t.color === color || t.relPos < 0 || t.relPos > 50) continue;
+    if (areTeammates(state, t.color, color) || t.relPos < 0 || t.relPos > 50) continue;
     const oppAbs = toAbsTrackIndex(t.color, t.relPos);
     const dist = (absIdx - oppAbs + TRACK_LENGTH) % TRACK_LENGTH;
     if (dist >= 1 && dist <= 6) {

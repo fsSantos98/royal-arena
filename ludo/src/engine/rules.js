@@ -1,6 +1,9 @@
 /**
  * Royal Ludo Arena — Motor puro de regras do Ludo.
- * Suporta: Modo Clássico, Turbo (2 peças ou início avançado) e Poderes da Arena.
+ * Suporta:
+ *  - Modos: Clássico, Turbo, Poderes e Equipes (2×2: Rubi+Ouro vs Esmeralda+Safira)
+ *  - Regras da casa: sair com 1 ou 6, barreira real intransponível, modo 2 dados
+ *  - Mini-Copa (Melhor de 3): cálculo de pontuação por rodada e pódio final
  */
 
 import {
@@ -21,6 +24,7 @@ export const MODES = {
     powerUps: false,
     tripleSixPenalty: true,
     exactFinish: true,
+    teams: false,
   },
   turbo: {
     id: 'turbo',
@@ -30,6 +34,7 @@ export const MODES = {
     powerUps: false,
     tripleSixPenalty: false,
     exactFinish: true,
+    teams: false,
   },
   powers: {
     id: 'powers',
@@ -39,8 +44,43 @@ export const MODES = {
     powerUps: true,
     tripleSixPenalty: true,
     exactFinish: true,
+    teams: false,
+  },
+  teams: {
+    id: 'teams',
+    name: 'Equipes 2×2',
+    tokensPerPlayer: 4,
+    startTokensOut: 1,
+    powerUps: false,
+    tripleSixPenalty: true,
+    exactFinish: true,
+    teams: true,
   },
 };
+
+export const TEAMS = {
+  red: 'solar',
+  yellow: 'solar',
+  green: 'mystic',
+  blue: 'mystic',
+};
+
+export const TEAM_META = {
+  solar: { id: 'solar', name: 'Rubi & Ouro', colors: ['red', 'yellow'] },
+  mystic: { id: 'mystic', name: 'Esmeralda & Safira', colors: ['green', 'blue'] },
+};
+
+export function areTeammates(state, colorA, colorB) {
+  if (!state.teamsEnabled) return colorA === colorB;
+  return TEAMS[colorA] === TEAMS[colorB];
+}
+
+export function getTeammateColor(color) {
+  if (color === 'red') return 'yellow';
+  if (color === 'yellow') return 'red';
+  if (color === 'green') return 'blue';
+  return 'green';
+}
 
 export function createGameState(config = {}) {
   const modeKey = MODES[config.mode] ? config.mode : 'classic';
@@ -49,13 +89,16 @@ export function createGameState(config = {}) {
   const defaultSeats = [
     { color: 'red', type: 'human', name: config.playerName || 'Você', difficulty: 'strategist' },
     { color: 'green', type: 'bot', name: 'Conde Verde', difficulty: 'strategist' },
-    { color: 'yellow', type: 'bot', name: 'Duque Ouro', difficulty: 'casual' },
+    { color: 'yellow', type: 'bot', name: mode.teams ? 'Parceiro Ouro' : 'Duque Ouro', difficulty: 'casual' },
     { color: 'blue', type: 'bot', name: 'Mestre Safira', difficulty: 'ruthless' },
   ];
 
-  const requestedSeats = Array.isArray(config.players) && config.players.length >= 2
+  // Modo equipes sempre precisa dos 4 assentos
+  const requestedSeats = !mode.teams && Array.isArray(config.players) && config.players.length >= 2
     ? config.players
-    : defaultSeats;
+    : Array.isArray(config.players) && config.players.length === 4
+      ? config.players
+      : defaultSeats;
 
   const activeColors = requestedSeats.map((p) => p.color).filter((c) => COLORS.includes(c));
   const players = requestedSeats.map((p, idx) => ({
@@ -63,6 +106,7 @@ export function createGameState(config = {}) {
     type: p.type === 'bot' ? 'bot' : 'human',
     name: String(p.name || COLOR_META[p.color]?.name || `Jogador ${idx + 1}`).slice(0, 20),
     difficulty: p.difficulty || 'strategist',
+    team: mode.teams ? TEAMS[p.color] : null,
     finishedCount: 0,
     captures: 0,
     capturedCount: 0,
@@ -90,15 +134,23 @@ export function createGameState(config = {}) {
     powerUpsEnabled: Boolean(config.powerUps ?? mode.powerUps),
     tripleSixPenalty: Boolean(config.tripleSixPenalty ?? mode.tripleSixPenalty),
     exactFinish: Boolean(config.exactFinish ?? mode.exactFinish),
+    teamsEnabled: Boolean(config.teams ?? mode.teams),
+    exitOnOneOrSix: Boolean(config.exitOnOneOrSix ?? false),
+    strictBlockade: Boolean(config.strictBlockade ?? false),
+    twoDice: Boolean(config.twoDice ?? false),
     players,
     activeColors,
     tokens,
     currentTurnIndex: 0,
     phase: 'roll', // 'roll' | 'move' | 'finished'
     diceValue: null,
+    diceValues: [], // usado no modo 2 dados (valores restantes nesta rodada)
+    selectedDieIndex: 0,
+    pendingExtraTurn: false,
     consecutiveSixes: 0,
     legalMoves: [],
     rankings: [],
+    winningTeam: null,
     turnNumber: 1,
     lastEvent: null,
     log: [],
@@ -107,6 +159,20 @@ export function createGameState(config = {}) {
 
 export function getCurrentPlayer(state) {
   return state.players[state.currentTurnIndex] || null;
+}
+
+export function getMovableColor(state, player) {
+  if (!player) return null;
+  if (!state.teamsEnabled) return player.color;
+  // Se o jogador já terminou todas as próprias peças no Modo Equipes, move as peças do parceiro!
+  if (player.finishedCount >= state.tokensPerPlayer) {
+    const mateColor = getTeammateColor(player.color);
+    const mate = state.players.find((p) => p.color === mateColor);
+    if (mate && mate.finishedCount < state.tokensPerPlayer) {
+      return mateColor;
+    }
+  }
+  return player.color;
 }
 
 export function getTokensByColor(state, color) {
@@ -118,39 +184,55 @@ export function getTokensAtAbs(state, absIdx) {
 }
 
 export function isBlockadeAt(state, absIdx, movingColor) {
-  // No modo clássico, 2+ peças do mesmo adversário numa casa não-segura formam barreira?
-  // Para manter partidas fluidas e divertidas, barreiras protegem contra captura conjunta,
-  // e peças podem empilhar até 2+ sem travar infinitamente o tabuleiro.
-  if (SAFE_INDICES.has(absIdx)) return false;
+  if (absIdx === null || SAFE_INDICES.has(absIdx)) return false;
   const occ = getTokensAtAbs(state, absIdx);
   if (occ.length < 2) return false;
-  return occ.every((t) => t.color !== movingColor && t.color === occ[0].color);
+  const firstColor = occ[0].color;
+  if (areTeammates(state, firstColor, movingColor)) return false;
+  return occ.every((t) => t.color === firstColor);
+}
+
+function isPathBlocked(state, color, fromRel, toRel) {
+  if (!state.strictBlockade) return false;
+  const start = fromRel < 0 ? 0 : fromRel + 1;
+  const end = Math.min(toRel, 50);
+  for (let r = start; r <= end; r++) {
+    const absIdx = toAbsTrackIndex(color, r);
+    if (isBlockadeAt(state, absIdx, color)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function getLegalMoves(state, color, roll) {
   if (!roll || roll < 1 || roll > 6) return [];
   const moves = [];
   const ownTokens = getTokensByColor(state, color);
+  const canExit = roll === 6 || (state.exitOnOneOrSix && roll === 1);
 
   for (const token of ownTokens) {
     if (token.relPos >= FINISH_REL_POS) continue;
 
     if (token.relPos === -1) {
-      if (roll === 6) {
+      if (canExit) {
         const destAbs = toAbsTrackIndex(color, 0);
-        const capturable = findCapturableOpponents(state, color, destAbs);
-        moves.push({
-          tokenId: token.id,
-          color,
-          fromRel: -1,
-          toRel: 0,
-          destAbs,
-          exitsBase: true,
-          finishes: false,
-          captures: capturable.map((t) => t.id),
-          landsSafe: true,
-          powerUp: null,
-        });
+        if (!state.strictBlockade || !isBlockadeAt(state, destAbs, color)) {
+          const capturable = findCapturableOpponents(state, color, destAbs);
+          moves.push({
+            tokenId: token.id,
+            color,
+            fromRel: -1,
+            toRel: 0,
+            destAbs,
+            rollUsed: roll,
+            exitsBase: true,
+            finishes: false,
+            captures: capturable.map((t) => t.id),
+            landsSafe: true,
+            powerUp: null,
+          });
+        }
       }
       continue;
     }
@@ -158,19 +240,26 @@ export function getLegalMoves(state, color, roll) {
     const nextRel = token.relPos + roll;
     if (nextRel > FINISH_REL_POS) {
       if (!state.exactFinish) {
-        moves.push({
-          tokenId: token.id,
-          color,
-          fromRel: token.relPos,
-          toRel: FINISH_REL_POS,
-          destAbs: null,
-          exitsBase: false,
-          finishes: true,
-          captures: [],
-          landsSafe: true,
-          powerUp: null,
-        });
+        if (!isPathBlocked(state, color, token.relPos, 50)) {
+          moves.push({
+            tokenId: token.id,
+            color,
+            fromRel: token.relPos,
+            toRel: FINISH_REL_POS,
+            destAbs: null,
+            rollUsed: roll,
+            exitsBase: false,
+            finishes: true,
+            captures: [],
+            landsSafe: true,
+            powerUp: null,
+          });
+        }
       }
+      continue;
+    }
+
+    if (isPathBlocked(state, color, token.relPos, nextRel)) {
       continue;
     }
 
@@ -184,6 +273,7 @@ export function getLegalMoves(state, color, roll) {
       fromRel: token.relPos,
       toRel: nextRel,
       destAbs,
+      rollUsed: roll,
       exitsBase: false,
       finishes: nextRel === FINISH_REL_POS,
       captures: capturable.map((t) => t.id),
@@ -197,9 +287,8 @@ export function getLegalMoves(state, color, roll) {
 
 export function findCapturableOpponents(state, movingColor, absIdx) {
   if (absIdx === null || SAFE_INDICES.has(absIdx)) return [];
-  const opponents = getTokensAtAbs(state, absIdx).filter((t) => t.color !== movingColor);
+  const opponents = getTokensAtAbs(state, absIdx).filter((t) => !areTeammates(state, t.color, movingColor));
   if (opponents.length === 0) return [];
-  // Se houver escudo ativo na peça adversária ou pilha do mesmo adversário (barreira), não captura
   if (opponents.some((t) => t.shielded)) return [];
   if (opponents.length >= 2 && opponents.every((t) => t.color === opponents[0].color)) {
     return [];
@@ -214,25 +303,75 @@ function appendLog(state, text, type = 'info') {
     type,
     turn: state.turnNumber,
   });
-  if (state.log.length > 36) state.log.length = 36;
+  if (state.log.length > 40) state.log.length = 40;
 }
 
 function findNextActivePlayerIndex(state, fromIndex) {
   const total = state.players.length;
   for (let offset = 1; offset <= total; offset++) {
     const idx = (fromIndex + offset) % total;
-    if (!state.rankings.includes(state.players[idx].color)) {
+    const p = state.players[idx];
+    if (state.teamsEnabled) {
+      const movable = getMovableColor(state, p);
+      if (movable && state.players.find((x) => x.color === movable)?.finishedCount < state.tokensPerPlayer) {
+        return idx;
+      }
+    } else if (!state.rankings.includes(p.color)) {
       return idx;
     }
   }
   return fromIndex;
 }
 
+function refreshTwoDiceSelection(state) {
+  const player = getCurrentPlayer(state);
+  const movableColor = getMovableColor(state, player);
+  if (!state.twoDice) return;
+
+  // Tenta manter o dado selecionado se tiver lances válidos; caso contrário troca para o outro
+  if (state.selectedDieIndex >= state.diceValues.length) {
+    state.selectedDieIndex = 0;
+  }
+  let chosen = state.selectedDieIndex;
+  let moves = state.diceValues[chosen] !== undefined
+    ? getLegalMoves(state, movableColor, state.diceValues[chosen])
+    : [];
+
+  if (moves.length === 0) {
+    const altIdx = state.diceValues.findIndex((val) => getLegalMoves(state, movableColor, val).length > 0);
+    if (altIdx !== -1) {
+      chosen = altIdx;
+      moves = getLegalMoves(state, movableColor, state.diceValues[altIdx]);
+    }
+  }
+
+  state.selectedDieIndex = chosen;
+  state.diceValue = state.diceValues[chosen] ?? null;
+  state.legalMoves = moves;
+}
+
+export function selectDie(state, dieIndex) {
+  if (!state.twoDice || state.phase !== 'move') return false;
+  if (dieIndex < 0 || dieIndex >= state.diceValues.length) return false;
+  const player = getCurrentPlayer(state);
+  const movableColor = getMovableColor(state, player);
+  const moves = getLegalMoves(state, movableColor, state.diceValues[dieIndex]);
+  if (moves.length === 0) return false;
+  state.selectedDieIndex = dieIndex;
+  state.diceValue = state.diceValues[dieIndex];
+  state.legalMoves = moves;
+  return true;
+}
+
 export function advanceTurn(state, grantExtraTurn = false) {
   if (state.phase === 'finished') return state;
 
   const current = getCurrentPlayer(state);
-  const currentFinished = state.rankings.includes(current.color);
+  const currentFinished = !state.teamsEnabled && state.rankings.includes(current.color);
+
+  state.diceValues = [];
+  state.selectedDieIndex = 0;
+  state.pendingExtraTurn = false;
 
   if (grantExtraTurn && !currentFinished) {
     state.phase = 'roll';
@@ -255,13 +394,67 @@ export function rollDice(state, forcedValue = null) {
     throw new Error('Não é possível rolar o dado agora.');
   }
 
+  const player = getCurrentPlayer(state);
+  const movableColor = getMovableColor(state, player);
+
+  if (state.twoDice) {
+    const d1 = Array.isArray(forcedValue)
+      ? Math.max(1, Math.min(6, Math.floor(forcedValue[0])))
+      : forcedValue !== null
+        ? Math.max(1, Math.min(6, Math.floor(forcedValue)))
+        : Math.floor(Math.random() * 6) + 1;
+    const d2 = Array.isArray(forcedValue) && forcedValue[1] !== undefined
+      ? Math.max(1, Math.min(6, Math.floor(forcedValue[1])))
+      : Math.floor(Math.random() * 6) + 1;
+
+    state.diceValues = [d1, d2];
+    state.selectedDieIndex = 0;
+    state.diceValue = d1;
+    state.pendingExtraTurn = d1 === 6 && d2 === 6;
+
+    if (d1 === 6) player.sixesRolled += 1;
+    if (d2 === 6) player.sixesRolled += 1;
+
+    if (d1 === 6 && d2 === 6) {
+      state.consecutiveSixes += 1;
+    } else {
+      state.consecutiveSixes = 0;
+    }
+
+    refreshTwoDiceSelection(state);
+
+    if (state.legalMoves.length === 0) {
+      const event = {
+        type: 'no_moves',
+        color: player.color,
+        roll: d1,
+        rolls: [d1, d2],
+        message: `${player.name} tirou ${d1} e ${d2}, sem lances válidos.`,
+      };
+      state.lastEvent = event;
+      appendLog(state, event.message, 'muted');
+      advanceTurn(state, false);
+      return { state, roll: d1, rolls: [d1, d2], skipped: true, reason: 'no_moves', legalMoves: [] };
+    }
+
+    state.phase = 'move';
+    state.lastEvent = {
+      type: 'rolled',
+      color: player.color,
+      roll: state.diceValue,
+      rolls: [d1, d2],
+      message: `${player.name} tirou ${d1} e ${d2}.`,
+    };
+    return { state, roll: state.diceValue, rolls: [d1, d2], skipped: false, reason: null, legalMoves: state.legalMoves };
+  }
+
   const value =
-    forcedValue !== null && forcedValue >= 1 && forcedValue <= 6
+    forcedValue !== null && !Array.isArray(forcedValue) && forcedValue >= 1 && forcedValue <= 6
       ? Math.floor(forcedValue)
       : Math.floor(Math.random() * 6) + 1;
 
-  const player = getCurrentPlayer(state);
   state.diceValue = value;
+  state.diceValues = [value];
 
   if (value === 6) {
     state.consecutiveSixes += 1;
@@ -270,7 +463,6 @@ export function rollDice(state, forcedValue = null) {
     state.consecutiveSixes = 0;
   }
 
-  // Penalidade de três 6 consecutivos no modo clássico
   if (state.tripleSixPenalty && state.consecutiveSixes >= 3) {
     const event = {
       type: 'triple_six',
@@ -284,7 +476,7 @@ export function rollDice(state, forcedValue = null) {
     return { state, roll: value, skipped: true, reason: 'triple_six', legalMoves: [] };
   }
 
-  const legalMoves = getLegalMoves(state, player.color, value);
+  const legalMoves = getLegalMoves(state, movableColor, value);
   state.legalMoves = legalMoves;
 
   if (legalMoves.length === 0) {
@@ -322,9 +514,9 @@ export function applyMove(state, tokenId) {
 
   const token = state.tokens.find((t) => t.id === tokenId);
   const player = getCurrentPlayer(state);
-  const roll = state.diceValue;
+  const ownerPlayer = state.players.find((p) => p.color === token.color) || player;
+  const roll = move.rollUsed ?? state.diceValue;
 
-  // Escudo expira quando a própria peça se move novamente (a menos que pegue novo escudo)
   token.shielded = false;
 
   const path = [];
@@ -338,14 +530,13 @@ export function applyMove(state, tokenId) {
     token.relPos = move.toRel;
   }
 
-  let extraTurn = roll === 6;
+  let extraTurn = state.twoDice ? state.pendingExtraTurn : roll === 6;
   let capturedIds = [];
   let triggeredPowerUp = null;
   let finishedToken = move.finishes;
 
-  // Capturas no destino inicial do movimento
   if (move.destAbs !== null && !move.finishes) {
-    const victims = findCapturableOpponents(state, player.color, move.destAbs);
+    const victims = findCapturableOpponents(state, token.color, move.destAbs);
     for (const victim of victims) {
       victim.relPos = -1;
       victim.shielded = false;
@@ -359,7 +550,6 @@ export function applyMove(state, tokenId) {
     }
   }
 
-  // Poderes da Arena
   if (state.powerUpsEnabled && move.powerUp && !finishedToken) {
     triggeredPowerUp = move.powerUp;
     player.powerUpsUsed += 1;
@@ -376,8 +566,8 @@ export function applyMove(state, tokenId) {
       if (token.relPos === FINISH_REL_POS) {
         finishedToken = true;
       } else if (token.relPos <= 50) {
-        const boostAbs = toAbsTrackIndex(player.color, token.relPos);
-        const boostVictims = findCapturableOpponents(state, player.color, boostAbs);
+        const boostAbs = toAbsTrackIndex(token.color, token.relPos);
+        const boostVictims = findCapturableOpponents(state, token.color, boostAbs);
         for (const victim of boostVictims) {
           victim.relPos = -1;
           victim.shielded = false;
@@ -392,19 +582,18 @@ export function applyMove(state, tokenId) {
   }
 
   if (finishedToken) {
-    player.finishedCount += 1;
+    ownerPlayer.finishedCount += 1;
     extraTurn = true;
   }
 
-  // Monta mensagem de log concisa
+  const isHelpingMate = token.color !== player.color;
   const parts = [];
-  if (move.exitsBase) parts.push(`${player.name} colocou uma peça em jogo`);
-  else if (finishedToken) parts.push(`${player.name} levou uma peça à chegada!`);
-  else parts.push(`${player.name} avançou ${roll} casas`);
+  if (move.exitsBase) parts.push(`${player.name} colocou uma peça${isHelpingMate ? ' do parceiro' : ''} em jogo`);
+  else if (finishedToken) parts.push(`${player.name} levou uma peça${isHelpingMate ? ' do parceiro' : ''} à chegada!`);
+  else parts.push(`${player.name} avançou ${roll} casas${isHelpingMate ? ' (parceiro)' : ''}`);
 
   if (capturedIds.length > 0) parts.push(`capturou ${capturedIds.length}!`);
   if (triggeredPowerUp) parts.push(`ativou ${triggeredPowerUp.label}!`);
-  else if (extraTurn && roll !== 6 && !finishedToken) parts.push('joga de novo');
 
   const message = parts.join(' · ');
   appendLog(
@@ -413,42 +602,123 @@ export function applyMove(state, tokenId) {
     finishedToken ? 'win' : capturedIds.length > 0 ? 'capture' : triggeredPowerUp ? 'power' : 'info'
   );
 
-  // Checa se jogador completou todas as peças
+  // Checa conclusão individual
   let playerWon = false;
-  if (player.finishedCount >= state.tokensPerPlayer && !state.rankings.includes(player.color)) {
-    state.rankings.push(player.color);
-    playerWon = true;
-    appendLog(state, `${player.name} conquistou o ${state.rankings.length}º lugar!`, 'win');
+  if (ownerPlayer.finishedCount >= state.tokensPerPlayer && !state.rankings.includes(ownerPlayer.color)) {
+    state.rankings.push(ownerPlayer.color);
+    if (!state.teamsEnabled) {
+      playerWon = true;
+      appendLog(state, `${ownerPlayer.name} conquistou o ${state.rankings.length}º lugar!`, 'win');
+    } else {
+      appendLog(state, `${ownerPlayer.name} fechou suas peças e agora ajuda o parceiro!`, 'win');
+    }
   }
 
-  // Encerra partida quando restar 1 jogador (ou todos chegarem)
-  const unfinishedPlayers = state.players.filter((p) => !state.rankings.includes(p.color));
+  // Checa fim de partida
   let gameOver = false;
-  if (unfinishedPlayers.length <= 1) {
-    for (const rem of unfinishedPlayers) {
-      state.rankings.push(rem.color);
+  if (state.teamsEnabled) {
+    for (const teamId of Object.keys(TEAM_META)) {
+      const members = TEAM_META[teamId].colors;
+      const done = members.every((c) => {
+        const mp = state.players.find((p) => p.color === c);
+        return mp && mp.finishedCount >= state.tokensPerPlayer;
+      });
+      if (done) {
+        state.winningTeam = teamId;
+        const otherMembers = state.players.map((p) => p.color).filter((c) => !members.includes(c));
+        state.rankings = [...members, ...otherMembers];
+        state.phase = 'finished';
+        state.legalMoves = [];
+        state.diceValues = [];
+        gameOver = true;
+        playerWon = true;
+        appendLog(state, `Equipe ${TEAM_META[teamId].name} venceu a partida!`, 'win');
+        break;
+      }
     }
-    state.phase = 'finished';
-    state.legalMoves = [];
-    gameOver = true;
   } else {
-    advanceTurn(state, extraTurn && !playerWon);
+    const unfinishedPlayers = state.players.filter((p) => !state.rankings.includes(p.color));
+    if (unfinishedPlayers.length <= 1) {
+      for (const rem of unfinishedPlayers) {
+        state.rankings.push(rem.color);
+      }
+      state.phase = 'finished';
+      state.legalMoves = [];
+      state.diceValues = [];
+      gameOver = true;
+    }
+  }
+
+  let consumedAllDice = true;
+  if (!gameOver && state.twoDice) {
+    state.diceValues.splice(state.selectedDieIndex, 1);
+    if (extraTurn) state.pendingExtraTurn = true;
+    if (state.diceValues.length > 0) {
+      refreshTwoDiceSelection(state);
+      if (state.legalMoves.length > 0) {
+        consumedAllDice = false;
+        state.phase = 'move';
+      }
+    }
+  }
+
+  if (!gameOver && consumedAllDice) {
+    const grantExtra = state.twoDice ? state.pendingExtraTurn : extraTurn && !playerWon;
+    advanceTurn(state, grantExtra);
   }
 
   const event = {
     type: finishedToken ? 'finish' : capturedIds.length > 0 ? 'capture' : triggeredPowerUp ? 'power' : 'move',
-    color: player.color,
+    color: token.color,
+    actingColor: player.color,
     tokenId,
     fromRel: move.fromRel,
     toRel: token.relPos,
     path,
     capturedIds,
     triggeredPowerUp,
-    extraTurn: extraTurn && !playerWon && !gameOver,
+    extraTurn: consumedAllDice && (state.twoDice ? state.pendingExtraTurn : extraTurn && !playerWon) && !gameOver,
+    remainingDice: [...state.diceValues],
     playerWon,
+    winningTeam: state.winningTeam,
     gameOver,
     message,
   };
   state.lastEvent = event;
   return { state, event };
+}
+
+/**
+ * Pontuação da Mini-Copa (Melhor de 3).
+ * 1º = 4 pts, 2º = 2 pts, 3º = 1 pt, 4º = 0 pts (+1 pt bônus para maior capturador da rodada).
+ */
+export function scoreCupRound(gameState, currentStandings = {}) {
+  const next = { ...currentStandings };
+  const rankPoints = [4, 2, 1, 0];
+
+  gameState.rankings.forEach((color, idx) => {
+    if (!next[color]) {
+      const p = gameState.players.find((x) => x.color === color);
+      next[color] = { color, name: p?.name || color, points: 0, wins: 0, captures: 0 };
+    }
+    next[color].points += rankPoints[idx] ?? 0;
+    if (idx === 0) next[color].wins += 1;
+  });
+
+  let topCap = 0;
+  let topColor = null;
+  for (const p of gameState.players) {
+    if (!next[p.color]) {
+      next[p.color] = { color: p.color, name: p.name, points: 0, wins: 0, captures: 0 };
+    }
+    next[p.color].captures += p.captures;
+    if (p.captures > topCap) {
+      topCap = p.captures;
+      topColor = p.color;
+    }
+  }
+  if (topColor && topCap > 0) {
+    next[topColor].points += 1;
+  }
+  return next;
 }

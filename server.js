@@ -9,6 +9,7 @@ import { closeDb as closeChessDb } from './chess/src/server/db.js';
 import { createAppServer as createCheckersServer } from './checkers/src/server.js';
 import { closeDb as closeCheckersDb } from './checkers/src/server/db.js';
 import { handleArenaApi } from './arena/arenaRouter.js';
+import { handleLudoApi } from './ludo/src/server/lanManager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORTAL_DIR = path.join(__dirname, 'portal');
@@ -69,6 +70,10 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
   const server = http.createServer((req, res) => {
     const rawUrl = req.url || '/';
 
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+
     if (rawUrl.startsWith('/api/arena/')) {
       const host = req.headers.host || `localhost:${port}`;
       const url = new URL(rawUrl, `http://${host}`);
@@ -123,6 +128,12 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
       return checkersServer.emit('request', req, res);
     }
 
+    if (rawUrl.startsWith('/ludo/api/')) {
+      const host = req.headers.host || `localhost:${port}`;
+      const url = new URL(rawUrl, `http://${host}`);
+      return handleLudoApi(req, res, url, port);
+    }
+
     if (rawUrl.startsWith('/ludo/engine/')) {
       const subPath = rawUrl.slice('/ludo/engine/'.length);
       if (serveSafeStatic(LUDO_ENGINE_DIR, subPath, res)) return;
@@ -140,6 +151,7 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
     const pwaFiles = {
       '/manifest.json': { file: 'manifest.json', type: 'application/manifest+json; charset=utf-8', cache: 'no-cache' },
       '/sw.js': { file: 'sw.js', type: 'application/javascript; charset=utf-8', cache: 'no-cache', swHeader: true },
+      '/mobile-nav.js': { file: 'mobile-nav.js', type: 'application/javascript; charset=utf-8', cache: 'no-cache' },
       '/icon.svg': { file: 'icon.svg', type: 'image/svg+xml', cache: 'public, max-age=86400' },
       '/pwa-192x192.png': { file: 'pwa-192x192.png', type: 'image/png', cache: 'public, max-age=86400' },
       '/pwa-512x512.png': { file: 'pwa-512x512.png', type: 'image/png', cache: 'public, max-age=86400' },

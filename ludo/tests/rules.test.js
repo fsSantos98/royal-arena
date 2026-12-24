@@ -197,3 +197,99 @@ test('ai: escolhe lance de chegada ou captura com prioridade e gera reação', (
   assert.equal(typeof msg, 'string');
   assert.ok(msg.length > 0);
 });
+
+test('rules: sair com 1 ou 6 e barreira real intransponível funcionam', () => {
+  const state = createGameState({ mode: 'classic', exitOnOneOrSix: true, strictBlockade: true });
+  const r1 = rollDice(state, 1);
+  assert.equal(r1.skipped, false);
+  assert.equal(r1.legalMoves.length, 4);
+  applyMove(state, 'red-0');
+
+  // Cria barreira verde em abs 3 (2 peças verdes na mesma casa não-segura)
+  const g0 = state.tokens.find((t) => t.id === 'green-0');
+  const g1 = state.tokens.find((t) => t.id === 'green-1');
+  const red0 = state.tokens.find((t) => t.id === 'red-0');
+  g0.relPos = (3 - 13 + 52) % 52; // abs 3
+  g1.relPos = (3 - 13 + 52) % 52; // abs 3
+  red0.relPos = 1; // abs 1
+
+  const blocked = getLegalMoves(state, 'red', 4).find((m) => m.tokenId === 'red-0');
+  assert.equal(blocked, undefined, 'Não pode atravessar barreira real adversária');
+});
+
+test('rules: modo Equipes 2x2 impede fogo amigo e permite mover peça do parceiro', () => {
+  const state = createGameState({ mode: 'teams' });
+  assert.equal(state.teamsEnabled, true);
+
+  const red0 = state.tokens.find((t) => t.id === 'red-0');
+  const yellow0 = state.tokens.find((t) => t.id === 'yellow-0');
+  red0.relPos = 1; // abs 1
+  yellow0.relPos = (4 - 26 + 52) % 52; // abs 4 (parceiro!)
+
+  const allyMove = getLegalMoves(state, 'red', 3).find((m) => m.tokenId === 'red-0');
+  assert.equal(allyMove.captures.length, 0, 'Não deve capturar parceiro de equipe');
+
+  // Quando Rubi termina todas as peças, passa a mover as peças do Ouro (parceiro)
+  const redPlayer = state.players.find((p) => p.color === 'red');
+  state.tokens.filter((t) => t.color === 'red').forEach((t) => { t.relPos = FINISH_REL_POS; });
+  redPlayer.finishedCount = state.tokensPerPlayer;
+
+  const mateRoll = rollDice(state, 2);
+  assert.equal(mateRoll.skipped, false);
+  assert.ok(mateRoll.legalMoves.every((m) => m.color === 'yellow'));
+});
+
+test('rules: modo 2 dados permite gastar cada dado separadamente', () => {
+  const state = createGameState({ mode: 'turbo', twoDice: true });
+  const r = rollDice(state, [2, 3]);
+  assert.deepEqual(r.rolls, [2, 3]);
+  assert.equal(state.phase, 'move');
+  assert.equal(state.diceValues.length, 2);
+
+  // Move com o primeiro dado (2)
+  const ev1 = applyMove(state, 'red-0');
+  assert.equal(ev1.state.phase, 'move', 'Segundo dado ainda deve estar disponível');
+  assert.deepEqual(ev1.state.diceValues, [3]);
+
+  // Move com o segundo dado (3)
+  const ev2 = applyMove(state, 'red-0');
+  assert.equal(ev2.event.toRel, 5);
+  assert.equal(getCurrentPlayer(state).color, 'green');
+});
+
+test('rules: pontuação da Mini-Copa premia pódio e maior capturador', async () => {
+  const { scoreCupRound } = await import('../src/engine/rules.js');
+  const state = createGameState({ mode: 'classic' });
+  state.rankings = ['red', 'green', 'yellow', 'blue'];
+  state.players.find((p) => p.color === 'green').captures = 3;
+
+  const standings = scoreCupRound(state, {});
+  assert.equal(standings.red.points, 4);
+  assert.equal(standings.green.points, 3); // 2 pelo 2º lugar + 1 bônus capturas
+  assert.equal(standings.yellow.points, 1);
+  assert.equal(standings.blue.points, 0);
+});
+
+test('ai: no modo Equipes 2x2 não trata parceiro como ameaça de captura', async () => {
+  const { scoreMove } = await import('../src/engine/ai.js');
+  const teamsState = createGameState({ mode: 'teams' });
+  const red0 = teamsState.tokens.find((t) => t.id === 'red-0');
+  const yellow0 = teamsState.tokens.find((t) => t.id === 'yellow-0');
+  const green0 = teamsState.tokens.find((t) => t.id === 'green-0');
+
+  // Coloca Rubi em abs 1 (fora de perigo) indo para abs 6 (à frente de abs 2, distância 4)
+  red0.relPos = 1;
+  yellow0.relPos = (2 - 26 + 52) % 52;
+  green0.relPos = -1;
+
+  const moveAheadOfAbs2 = { tokenId: 'red-0', color: 'red', fromRel: 1, toRel: 6, destAbs: 6, exitsBase: false, finishes: false, captures: [], landsSafe: false, powerUp: null };
+  const scoreMate = scoreMove(teamsState, moveAheadOfAbs2);
+
+  // Move Ouro para longe e coloca Verde (inimigo) exatamente no mesmo lugar (abs 2)
+  yellow0.relPos = -1;
+  green0.relPos = (2 - 13 + 52) % 52;
+  const scoreEnemy = scoreMove(teamsState, moveAheadOfAbs2);
+
+  assert.ok(scoreMate > scoreEnemy, 'IA não deve penalizar parada à frente de parceiro como se fosse inimigo');
+});
+

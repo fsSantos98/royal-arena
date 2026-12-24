@@ -30,6 +30,9 @@ export const ACHIEVEMENTS_CATALOG = [
   { code: 'FISCHER_FAN', title: 'Criatividade Pura', description: 'Jogue uma partida de Chess960.', icon: '🎲' },
   { code: 'ALL_IN_HERO', title: 'Coração de Aço', description: 'Jogue o modo All-In or Fold no Pôquer.', icon: '🔥' },
   { code: 'CHECKERS_MASTER', title: 'Rei da Diagonal', description: 'Vença uma partida ou Boss Rush de Damas.', icon: '🔴' },
+  { code: 'LUDO_CHAMPION', title: 'Coroa do Ludo', description: 'Vença uma partida no Royal Ludo Arena.', icon: '👑' },
+  { code: 'LUDO_HUNTER', title: 'Caçador de Peões', description: 'Capture 5 peças adversárias no Ludo.', icon: '🎯' },
+  { code: 'LUDO_CUP_KING', title: 'Campeão da Copa', description: 'Vença uma Mini-Copa Melhor de 3 no Ludo.', icon: '🏆' },
 ];
 
 const DAILY_MISSION_TEMPLATES = [
@@ -37,6 +40,7 @@ const DAILY_MISSION_TEMPLATES = [
   { code: 'SOLVE_PUZZLE_3', title: 'Resolva 3 puzzles (Xadrez/Damas)', target: 3, rewardXp: 150, rewardCoins: 200 },
   { code: 'PLAY_CHESS_1', title: 'Conclua 1 partida de Xadrez', target: 1, rewardXp: 100, rewardCoins: 120 },
   { code: 'PLAY_CHECKERS_1', title: 'Conclua 1 partida de Damas', target: 1, rewardXp: 100, rewardCoins: 120 },
+  { code: 'PLAY_LUDO_1', title: 'Conclua 1 partida de Ludo', target: 1, rewardXp: 100, rewardCoins: 120 },
 ];
 
 const SCHEMA_SQL = `
@@ -69,6 +73,14 @@ CREATE TABLE IF NOT EXISTS arena_daily_missions (
   claimed INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (date_key, code)
 );
+
+CREATE TABLE IF NOT EXISTS arena_recent_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  result TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 `;
 
 export function computeRank(xp) {
@@ -98,10 +110,20 @@ export class ArenaStore {
     }
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA_SQL);
-    try {
-      this.db.exec('ALTER TABLE arena_meta_profile ADD COLUMN boss_rush_checkers_best INTEGER NOT NULL DEFAULT 0;');
-    } catch {
-      // Column already exists
+    const migrations = [
+      'ALTER TABLE arena_meta_profile ADD COLUMN boss_rush_checkers_best INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN ludo_matches INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN ludo_wins INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN ludo_captures INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN ludo_sixes INTEGER NOT NULL DEFAULT 0;',
+      'ALTER TABLE arena_meta_profile ADD COLUMN ludo_cups_won INTEGER NOT NULL DEFAULT 0;',
+    ];
+    for (const sql of migrations) {
+      try {
+        this.db.exec(sql);
+      } catch {
+        // Column already exists
+      }
     }
 
     const now = new Date().toISOString();
@@ -139,6 +161,10 @@ export class ArenaStore {
       unlockedAt: unlockedMap.get(a.code) || null,
     }));
 
+    const recentHistory = this.db
+      .prepare('SELECT id, game, summary, result, created_at FROM arena_recent_history ORDER BY id DESC LIMIT 10')
+      .all();
+
     return {
       profile: {
         nickname: p.nickname,
@@ -152,6 +178,11 @@ export class ArenaStore {
         bossRushPokerBest: p.boss_rush_poker_best,
         bossRushChessBest: p.boss_rush_chess_best,
         bossRushCheckersBest: p.boss_rush_checkers_best || 0,
+        ludoMatches: p.ludo_matches || 0,
+        ludoWins: p.ludo_wins || 0,
+        ludoCaptures: p.ludo_captures || 0,
+        ludoSixes: p.ludo_sixes || 0,
+        ludoCupsWon: p.ludo_cups_won || 0,
       },
       missions: missions.map((m) => ({
         code: m.code,
@@ -164,7 +195,23 @@ export class ArenaStore {
         claimed: Boolean(m.claimed),
       })),
       achievements,
+      recentHistory: recentHistory.map((h) => ({
+        id: h.id,
+        game: h.game,
+        summary: h.summary,
+        result: h.result,
+        createdAt: h.created_at,
+      })),
     };
+  }
+
+  _addHistory(game, summary, result = 'INFO') {
+    this.db.prepare(
+      'INSERT INTO arena_recent_history (game, summary, result, created_at) VALUES (?, ?, ?, ?)'
+    ).run(String(game).slice(0, 20), String(summary).slice(0, 120), String(result).slice(0, 20), new Date().toISOString());
+    this.db.exec(
+      'DELETE FROM arena_recent_history WHERE id NOT IN (SELECT id FROM arena_recent_history ORDER BY id DESC LIMIT 30)'
+    );
   }
 
   updateProfile({ nickname, avatar, title }) {
@@ -234,11 +281,13 @@ export class ArenaStore {
       case 'POKER_WIN':
         this._incrementMission('PLAY_POKER_5', 1);
         this.addXp(35);
+        this._addHistory('POKER', 'Mão vencida na mesa Hold\'em', 'WIN');
         checkUnlock('FIRST_BLOOD');
         if (value >= 10) checkUnlock('POKER_SHARK');
         break;
       case 'POKER_AOF':
         this.addXp(25);
+        this._addHistory('POKER', 'All-In or Fold Turbo disputado', 'PLAY');
         checkUnlock('ALL_IN_HERO');
         break;
       case 'POKER_OPTIMAL':
@@ -248,6 +297,7 @@ export class ArenaStore {
       case 'CHESS_GAME_END':
         this._incrementMission('PLAY_CHESS_1', 1);
         this.addXp(40);
+        this._addHistory('XADREZ', value === 'WIN' ? 'Vitória na Arena de Xadrez' : 'Partida de Xadrez concluída', value === 'WIN' ? 'WIN' : 'PLAY');
         if (value === 'WIN') checkUnlock('FIRST_BLOOD');
         break;
       case 'CHESS_BRILLIANT':
@@ -256,6 +306,7 @@ export class ArenaStore {
         break;
       case 'CHESS_960':
         this.addXp(25);
+        this._addHistory('XADREZ', 'Partida Chess960 iniciada', 'PLAY');
         checkUnlock('FISCHER_FAN');
         break;
       case 'PUZZLE_SOLVED':
@@ -268,6 +319,7 @@ export class ArenaStore {
         this.db.prepare('UPDATE arena_meta_profile SET puzzle_rush_best = MAX(puzzle_rush_best, ?), updated_at = ? WHERE id = 1')
           .run(score, new Date().toISOString());
         this.addXp(score * 15);
+        this._addHistory('XADREZ', `Puzzle Rush · ${score} pts`, 'PLAY');
         if (score >= 5) checkUnlock('SPEED_DEMON');
         break;
       }
@@ -276,6 +328,7 @@ export class ArenaStore {
         this.db.prepare('UPDATE arena_meta_profile SET boss_rush_chess_best = MAX(boss_rush_chess_best, ?), updated_at = ? WHERE id = 1')
           .run(stage, new Date().toISOString());
         this.addXp(stage * 40);
+        this._addHistory('XADREZ', `Boss Rush · Estágio ${stage}/5`, stage >= 5 ? 'WIN' : 'PLAY');
         if (stage >= 1) checkUnlock('GRANDMASTER_SLAYER');
         break;
       }
@@ -284,12 +337,14 @@ export class ArenaStore {
         this.db.prepare('UPDATE arena_meta_profile SET boss_rush_poker_best = MAX(boss_rush_poker_best, ?), updated_at = ? WHERE id = 1')
           .run(stage, new Date().toISOString());
         this.addXp(stage * 40);
+        this._addHistory('POKER', `Boss Rush · Estágio ${stage}/5`, stage >= 5 ? 'WIN' : 'PLAY');
         if (stage >= 1) checkUnlock('GRANDMASTER_SLAYER');
         break;
       }
       case 'CHECKERS_GAME_END':
         this._incrementMission('PLAY_CHECKERS_1', 1);
         this.addXp(40);
+        this._addHistory('DAMAS', value === 'WIN' ? 'Vitória em Damas Brasileiras' : 'Partida de Damas concluída', value === 'WIN' ? 'WIN' : 'PLAY');
         if (value === 'WIN') {
           checkUnlock('FIRST_BLOOD');
           checkUnlock('CHECKERS_MASTER');
@@ -304,10 +359,45 @@ export class ArenaStore {
         this.db.prepare('UPDATE arena_meta_profile SET boss_rush_checkers_best = MAX(boss_rush_checkers_best, ?), updated_at = ? WHERE id = 1')
           .run(stage, new Date().toISOString());
         this.addXp(stage * 40);
+        this._addHistory('DAMAS', `Boss Rush · Estágio ${stage}/5`, stage >= 5 ? 'WIN' : 'PLAY');
         if (stage >= 1) {
           checkUnlock('GRANDMASTER_SLAYER');
           checkUnlock('CHECKERS_MASTER');
         }
+        break;
+      }
+      case 'LUDO_GAME_END': {
+        const payload = typeof value === 'object' && value !== null ? value : {};
+        const won = Boolean(payload.won);
+        const captures = Math.max(0, Math.floor(Number(payload.captures) || 0));
+        const sixes = Math.max(0, Math.floor(Number(payload.sixes) || 0));
+        const mode = String(payload.mode || 'Clássico');
+        this.db.prepare(`
+          UPDATE arena_meta_profile
+          SET ludo_matches = ludo_matches + 1,
+              ludo_wins = ludo_wins + ?,
+              ludo_captures = ludo_captures + ?,
+              ludo_sixes = ludo_sixes + ?,
+              updated_at = ?
+          WHERE id = 1
+        `).run(won ? 1 : 0, captures, sixes, new Date().toISOString());
+        this._incrementMission('PLAY_LUDO_1', 1);
+        this.addXp(won ? 85 : 35);
+        this._addHistory('LUDO', `${mode} · ${captures} cap · ${sixes}×6`, won ? 'WIN' : 'PLAY');
+        if (won) {
+          checkUnlock('FIRST_BLOOD');
+          checkUnlock('LUDO_CHAMPION');
+        }
+        const totalCap = this.db.prepare('SELECT ludo_captures FROM arena_meta_profile WHERE id = 1').get().ludo_captures;
+        if (totalCap >= 5) checkUnlock('LUDO_HUNTER');
+        break;
+      }
+      case 'LUDO_CUP_WIN': {
+        this.db.prepare('UPDATE arena_meta_profile SET ludo_cups_won = ludo_cups_won + 1, updated_at = ? WHERE id = 1')
+          .run(new Date().toISOString());
+        this.addXp(140);
+        this._addHistory('LUDO', 'Campeão da Mini-Copa Melhor de 3!', 'WIN');
+        checkUnlock('LUDO_CUP_KING');
         break;
       }
       default:

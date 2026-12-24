@@ -1,7 +1,7 @@
 {
   "name": "royal-arena",
   "version": "1.0.0",
-  "description": "Royal Strategy Arena — Plataforma unificada de Poker Texas Hold'em (GTO Trainer) e Xadrez (Grandmaster Engine + Coach), com SQLite nativo, torneios e multiplayer LAN.",
+  "description": "Royal Strategy Arena — Plataforma unificada de Poker Texas Hold'em GTO, Xadrez Grandmaster, Damas Brasileiras e Royal Ludo Arena, com SQLite nativo, torneios e multiplayer LAN.",
   "type": "module",
   "main": "server.js",
   "engines": {

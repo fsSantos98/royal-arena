@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Royal Strategy Arena",
   "short_name": "RoyalArena",
-  "description": "Pôquer Texas Hold'em GTO, Xadrez Grandmaster e Damas Brasileiras em um único clube.",
+  "description": "Pôquer Texas Hold'em GTO, Xadrez Grandmaster, Damas Brasileiras e Royal Ludo Arena em um único clube.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -11,6 +11,12 @@
   "theme_color": "#090b10",
   "lang": "pt-BR",
   "categories": ["games", "strategy"],
+  "shortcuts": [
+    { "name": "Poker GTO", "short_name": "Pôquer", "url": "/poker/" },
+    { "name": "Chess GM", "short_name": "Xadrez", "url": "/chess/" },
+    { "name": "Checkers Pro", "short_name": "Damas", "url": "/checkers/" },
+    { "name": "Royal Ludo", "short_name": "Ludo", "url": "/ludo/" }
+  ],
   "icons": [
     {
       "src": "/pwa-192x192.png",

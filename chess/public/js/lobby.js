@@ -206,16 +206,46 @@ export class LobbyController {
       </div>
     `;
 
-    container.querySelector('#btn-edit-username')?.addEventListener('click', async () => {
-      const nextName = window.prompt('Novo nickname na Arena:', p.username);
-      if (!nextName || nextName.trim() === p.username) return;
-      try {
-        await api.updateUsername(nextName.trim());
-        showToast('Nickname atualizado!', 'success');
-        await this.refreshProfile();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+    container.querySelector('#btn-edit-username')?.addEventListener('click', () => {
+      const btn = container.querySelector('#btn-edit-username');
+      if (!btn || container.querySelector('#inline-username-input')) return;
+      const wrap = btn.parentElement;
+      const input = document.createElement('input');
+      input.id = 'inline-username-input';
+      input.type = 'text';
+      input.maxLength = 24;
+      input.value = p.username;
+      input.style.cssText = 'width:130px;padding:4px 8px;border-radius:6px;border:1px solid var(--gold,#e5b85c);background:rgba(0,0,0,0.4);color:#fff;font-size:12px;';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn btn-gold btn-sm';
+      saveBtn.textContent = 'Salvar';
+      btn.hidden = true;
+      wrap.append(input, saveBtn);
+      input.focus();
+      const commit = async () => {
+        const nextName = input.value.trim();
+        input.remove();
+        saveBtn.remove();
+        btn.hidden = false;
+        if (!nextName || nextName === p.username) return;
+        try {
+          await api.updateUsername(nextName);
+          showToast('Nickname atualizado!', 'success');
+          await this.refreshProfile();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+      saveBtn.addEventListener('click', commit);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') {
+          input.remove();
+          saveBtn.remove();
+          btn.hidden = false;
+        }
+      });
     });
 
     container.querySelector('#btn-topup-coins')?.addEventListener('click', async () => {

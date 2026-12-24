@@ -744,9 +744,13 @@ body::before {
 }
 
 @media (max-width: 640px) {
+  .brand-text span,
+  #top-lvl {
+    display: none;
+  }
   .topbar {
-    padding: 8px 10px;
-    gap: 8px;
+    padding: 6px 10px;
+    gap: 6px;
     flex-wrap: wrap;
   }
   .topbar-right {

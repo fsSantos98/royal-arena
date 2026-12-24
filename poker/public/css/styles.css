@@ -2379,26 +2379,51 @@ body {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 768px) {
+  .brand-sub,
+  .arena-prefs .pref-select,
+  .felt-watermark,
+  .hand-log {
+    display: none;
+  }
   .top-bar {
-    padding: 8px 10px;
-    gap: 8px;
+    padding: 6px 10px;
+    gap: 6px;
     flex-wrap: wrap;
     height: auto;
   }
-  .top-bar-actions {
+  .brand-text h1 {
+    font-size: 14px;
+  }
+  .top-bar-center {
+    order: 3;
     width: 100%;
-    justify-content: space-between;
-    flex-wrap: wrap;
+    justify-content: center;
     gap: 6px;
   }
-  .arena-prefs {
+  .top-bar-actions {
+    width: auto;
+    margin-left: auto;
+    justify-content: flex-end;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 5px;
   }
+  .wallet-pill {
+    padding: 4px 8px;
+  }
+  .wallet-label {
+    display: none;
+  }
+  .icon-btn {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 600px) {
   .lobby-shell,
   .table-workspace {
-    padding: 10px 8px 20px;
+    padding: 8px 6px 16px;
   }
   .lobby-tabs {
     flex-wrap: nowrap;
@@ -2421,66 +2446,72 @@ body {
     grid-template-columns: 1fr;
   }
   .poker-table {
-    height: 360px;
-    border-radius: 140px;
+    height: 335px;
+    border-radius: 130px;
   }
   .table-rail {
-    inset: 28px 14px;
-    border-radius: 120px;
+    inset: 24px 12px;
+    border-radius: 110px;
   }
   .card-slot {
-    width: 42px;
-    height: 60px;
+    width: 40px;
+    height: 56px;
   }
   .community-cards {
-    gap: 5px;
-    min-height: 64px;
+    gap: 4px;
+    min-height: 58px;
   }
   .second-board .card-slot {
-    width: 34px;
-    height: 48px;
+    width: 32px;
+    height: 46px;
   }
-  .card-rank { font-size: 12px; }
-  .card-center-suit { font-size: 18px; }
+  .card-rank { font-size: 11px; }
+  .card-center-suit { font-size: 16px; }
   .seat-node {
-    width: 108px;
+    width: 102px;
   }
   .seat-card {
-    padding: 5px 6px;
+    padding: 4px 6px;
     gap: 4px;
   }
   .seat-avatar {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     font-size: 11px;
   }
   .seat-name,
   .seat-stack {
-    font-size: 11px;
+    font-size: 10.5px;
   }
+  .seat-hp-wrap,
   .seat-hud {
-    font-size: 9px;
+    display: none;
   }
   .hole-card {
-    width: 32px;
-    height: 46px;
+    width: 30px;
+    height: 42px;
   }
   .seat-pos-0 .hole-card {
     width: 42px;
-    height: 60px;
+    height: 58px;
   }
   .controls-dock {
-    padding: 10px;
-    gap: 10px;
+    padding: 8px;
+    gap: 8px;
   }
   .action-buttons-row .btn,
   .quick-bet-row .btn {
     min-height: 44px;
+    font-size: 13px;
   }
   .quick-bet-row {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 6px;
+  }
+  .coach-hud {
+    padding: 10px;
+    gap: 8px;
   }
   .modal-box,
   .modal-wide,

@@ -18,7 +18,8 @@ const TX_LABELS = {
 
 export function formatMoney(val) {
   const num = Number(val || 0);
-  return '$' + num.toLocaleString('en-US', {
+  const sign = num < 0 ? '-' : '';
+  return sign + '$' + Math.abs(num).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });

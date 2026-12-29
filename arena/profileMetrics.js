@@ -235,13 +235,39 @@ export function suggestDefaultHandle(displayName, uid = '') {
   return `player_${suffix || '001'}`;
 }
 
-export function validateProfileForm({ nickname, handle, title, bio, favoriteGame }) {
+export function sanitizePhotoUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val || val.length > 500) return '';
+  if (!/^https:\/\/[^\s]+$/.test(val)) return '';
+  return val;
+}
+
+export function buildGoogleOnboardingDefaults(googleUser = {}, localSummary = null) {
+  const rawDisplay = String(googleUser?.displayName || '').trim();
+  const emailPrefix = String(googleUser?.email || '').split('@')[0] || '';
+  const localNick = String(localSummary?.profile?.nickname || '').trim();
+  const candidateNick = rawDisplay || (localNick && localNick !== 'Estrategista' ? localNick : '') || emailPrefix || 'Estrategista';
+  const safeNick = candidateNick.trim().length >= 2 ? candidateNick.trim().slice(0, 32) : 'Estrategista';
+  const handle = suggestDefaultHandle(rawDisplay || emailPrefix || safeNick, googleUser?.uid || '');
+  const photoURL = sanitizePhotoUrl(googleUser?.photoURL || '');
+  const avatar = String(localSummary?.profile?.avatar || '🦊').trim().slice(0, 12) || '🦊';
+  return {
+    nickname: safeNick,
+    handle,
+    photoURL,
+    avatar,
+    favoriteGame: 'POKER',
+  };
+}
+
+export function validateProfileForm({ nickname, handle, title, bio, favoriteGame, photoURL = '' }) {
   const errors = {};
   const cleanNickname = String(nickname || '').trim();
   const cleanHandle = normalizeHandle(handle);
   const cleanTitle = String(title || '').trim();
   const cleanBio = String(bio || '').trim();
   const cleanFav = String(favoriteGame || 'POKER').toUpperCase();
+  const cleanPhotoURL = sanitizePhotoUrl(photoURL);
 
   if (cleanNickname.length < 2 || cleanNickname.length > 32) {
     errors.nickname = 'O nome deve ter entre 2 e 32 caracteres.';
@@ -258,6 +284,9 @@ export function validateProfileForm({ nickname, handle, title, bio, favoriteGame
   if (!GAME_ORDER.includes(cleanFav)) {
     errors.favoriteGame = 'Escolha um jogo favorito válido.';
   }
+  if (photoURL && String(photoURL).trim() !== '' && !cleanPhotoURL) {
+    errors.photoURL = 'URL de foto inválida (permitido apenas HTTPS).';
+  }
 
   return {
     valid: Object.keys(errors).length === 0,
@@ -268,6 +297,7 @@ export function validateProfileForm({ nickname, handle, title, bio, favoriteGame
       title: cleanTitle.slice(0, 36),
       bio: cleanBio.slice(0, 220),
       favoriteGame: GAME_ORDER.includes(cleanFav) ? cleanFav : 'POKER',
+      photoURL: cleanPhotoURL,
     },
   };
 }
@@ -368,6 +398,8 @@ export function createDefaultProfileData({
   handle,
   nickname,
   avatar = '🦊',
+  photoURL = '',
+  onboardingDone = false,
   title = 'Desafiante',
   bio = 'Acompanhando minha evolução e aprendizados em todas as 5 arenas.',
   favoriteGame = 'POKER',
@@ -380,6 +412,8 @@ export function createDefaultProfileData({
     handle: normalizeHandle(handle) || suggestDefaultHandle(nickname, uid),
     nickname: String(nickname || 'Estrategista').trim().slice(0, 32) || 'Estrategista',
     avatar: String(avatar || '🦊').trim().slice(0, 12) || '🦊',
+    photoURL: sanitizePhotoUrl(photoURL),
+    onboardingDone: Boolean(onboardingDone),
     title: String(title || 'Desafiante').trim().slice(0, 36) || 'Desafiante',
     bio: String(bio || '').trim().slice(0, 220),
     favoriteGame: GAME_ORDER.includes(favoriteGame) ? favoriteGame : 'POKER',

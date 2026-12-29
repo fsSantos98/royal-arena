@@ -6,6 +6,8 @@ import {
   normalizeHandle,
   validateProfileForm,
   validateLearningForm,
+  sanitizePhotoUrl,
+  buildGoogleOnboardingDefaults,
   createDefaultProfileData,
   computePerformanceReport,
   compareProfiles,
@@ -65,6 +67,11 @@ const state = {
   friendScope: 'all',
   friendSort: 'xp',
   selectedAvatar: '🦊',
+  selectedPhotoURL: '',
+  onbSelectedAvatar: '🦊',
+  onbSelectedPhotoURL: '',
+  onbHandleTouched: false,
+  onbShownOnce: false,
   inviteFromHandle: null,
   requestedHandle: null,
   requestedUid: null,
@@ -88,6 +95,45 @@ function escapeHtml(str) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function setAvatarBox(el, photoURL, emoji, altText = 'Avatar') {
+  if (!el) return;
+  const safePhoto = sanitizePhotoUrl(photoURL);
+  const safeEmoji = String(emoji || '🦊').slice(0, 12);
+  el.textContent = '';
+  if (safePhoto) {
+    const img = document.createElement('img');
+    img.src = safePhoto;
+    img.alt = altText;
+    img.referrerPolicy = 'no-referrer';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => {
+      el.textContent = safeEmoji;
+    }, { once: true });
+    el.appendChild(img);
+  } else {
+    el.textContent = safeEmoji;
+  }
+}
+
+function renderAvatarMarkup(photoURL, emoji, altText = 'Avatar') {
+  const safePhoto = sanitizePhotoUrl(photoURL);
+  const safeEmoji = escapeHtml(emoji || '🦊');
+  if (safePhoto) {
+    return `<img src="${escapeHtml(safePhoto)}" alt="${escapeHtml(altText)}" referrerpolicy="no-referrer" loading="lazy" data-fallback-emoji="${safeEmoji}" />`;
+  }
+  return safeEmoji;
+}
+
+function attachAvatarFallbacks(container) {
+  if (!container) return;
+  container.querySelectorAll('img[data-fallback-emoji]').forEach((img) => {
+    img.addEventListener('error', () => {
+      const parent = img.parentElement;
+      if (parent) parent.textContent = img.dataset.fallbackEmoji || '🦊';
+    }, { once: true });
+  });
 }
 
 function formatDate(ts) {
@@ -172,7 +218,7 @@ function renderHero() {
   const ownCloud = isViewingOwnCloudProfile();
   const viewingFriend = isViewingFriendProfile();
 
-  document.getElementById('hero-avatar').textContent = profile.avatar || '🦊';
+  setAvatarBox(document.getElementById('hero-avatar'), profile.photoURL, profile.avatar || '🦊', profile.nickname || 'Avatar');
   document.getElementById('hero-nickname').textContent = profile.nickname || 'Estrategista';
   document.getElementById('hero-handle').textContent = `@${profile.handle || 'visitante'}`;
   document.getElementById('hero-title').textContent = profile.title || 'Desafiante';
@@ -555,7 +601,7 @@ function renderFriendsTab() {
       return `
         <article class="friend-card">
           <div class="friend-top">
-            <div class="friend-avatar" aria-hidden="true">${escapeHtml(profile.avatar || '🦊')}</div>
+            <div class="friend-avatar" aria-hidden="true">${renderAvatarMarkup(profile.photoURL, profile.avatar || '🦊', profile.nickname)}</div>
             <div>
               <div class="friend-name">#${idx + 1} · ${escapeHtml(profile.nickname)}${isMe ? ' (Você)' : ''}</div>
               <div class="friend-sub">@${escapeHtml(profile.handle)} · ${escapeHtml(report.rankInfo.current.name)}</div>
@@ -595,6 +641,7 @@ function renderFriendsTab() {
     })
     .join('');
 
+  attachAvatarFallbacks(grid);
   renderRivalries();
 }
 
@@ -845,16 +892,38 @@ async function refreshDirectory() {
   }
 }
 
+function syncEditPhotoButtons() {
+  const googlePhoto = sanitizePhotoUrl(state.user?.photoURL || state.myProfile?.photoURL || '');
+  const googleBtn = document.getElementById('btn-edit-use-google-photo');
+  const emojiBtn = document.getElementById('btn-edit-use-emoji');
+  const thumb = document.getElementById('edit-google-photo-thumb');
+  if (googleBtn && thumb) {
+    if (googlePhoto) {
+      googleBtn.hidden = false;
+      setAvatarBox(thumb, googlePhoto, '📷', 'Foto Google');
+      googleBtn.classList.toggle('active', Boolean(state.selectedPhotoURL));
+    } else {
+      googleBtn.hidden = true;
+    }
+  }
+  if (emojiBtn) {
+    emojiBtn.classList.toggle('active', !state.selectedPhotoURL);
+  }
+}
+
 function openEditModal() {
   if (!state.myProfile) return;
   const p = state.myProfile;
   state.selectedAvatar = p.avatar || '🦊';
+  state.selectedPhotoURL = sanitizePhotoUrl(p.photoURL || '');
 
   const picker = document.getElementById('edit-avatar-picker');
   picker.innerHTML = AVATAR_OPTIONS.map(
     (av) =>
       `<button type="button" class="av-opt ${av === state.selectedAvatar ? 'selected' : ''}" data-pick-avatar="${av}" aria-label="Escolher avatar ${av}">${av}</button>`
   ).join('');
+
+  syncEditPhotoButtons();
 
   const titleSelect = document.getElementById('edit-title');
   const titles = TITLE_OPTIONS.includes(p.title) ? TITLE_OPTIONS : [p.title, ...TITLE_OPTIONS];
@@ -878,25 +947,125 @@ function closeEditModal() {
   document.getElementById('edit-modal').classList.remove('open');
 }
 
+function syncOnboardingPreview() {
+  const googlePhoto = sanitizePhotoUrl(state.user?.photoURL || state.myProfile?.photoURL || '');
+  const preview = document.getElementById('onb-preview-avatar');
+  setAvatarBox(preview, state.onbSelectedPhotoURL, state.onbSelectedAvatar, 'Seu avatar');
+
+  const googleBtn = document.getElementById('btn-onb-use-google-photo');
+  const emojiBtn = document.getElementById('btn-onb-use-emoji');
+  const thumb = document.getElementById('onb-google-photo-thumb');
+  const picker = document.getElementById('onb-avatar-picker');
+
+  if (googleBtn && thumb) {
+    if (googlePhoto) {
+      googleBtn.hidden = false;
+      setAvatarBox(thumb, googlePhoto, '📷', 'Foto Google');
+      googleBtn.classList.toggle('active', Boolean(state.onbSelectedPhotoURL));
+    } else {
+      googleBtn.hidden = true;
+    }
+  }
+  if (emojiBtn) {
+    emojiBtn.classList.toggle('active', !state.onbSelectedPhotoURL);
+  }
+  if (picker) {
+    picker.hidden = Boolean(state.onbSelectedPhotoURL);
+  }
+
+  const handlePreview = normalizeHandle(document.getElementById('onb-handle')?.value || '') || 'seu_handle';
+  const hint = document.getElementById('onb-link-preview');
+  if (hint) hint.textContent = `Seu link compartilhável: ${window.location.origin}/perfil?u=${handlePreview}`;
+}
+
+function openOnboardingModal() {
+  if (!state.myProfile || !state.user) return;
+  const defaults = buildGoogleOnboardingDefaults(state.user, state.localSummary);
+  state.onbShownOnce = true;
+  state.onbHandleTouched = false;
+  state.onbSelectedAvatar = state.myProfile.avatar || defaults.avatar || '🦊';
+  state.onbSelectedPhotoURL = sanitizePhotoUrl(state.myProfile.photoURL || defaults.photoURL || '');
+
+  const picker = document.getElementById('onb-avatar-picker');
+  picker.innerHTML = AVATAR_OPTIONS.map(
+    (av) =>
+      `<button type="button" class="av-opt ${av === state.onbSelectedAvatar ? 'selected' : ''}" data-onb-avatar="${av}" aria-label="Escolher avatar ${av}">${av}</button>`
+  ).join('');
+
+  document.getElementById('onb-nickname').value = state.myProfile.nickname || defaults.nickname;
+  document.getElementById('onb-handle').value = state.myProfile.handle || defaults.handle;
+  document.getElementById('onb-fav').value = state.myProfile.favoriteGame || defaults.favoriteGame;
+
+  ['err-onb-nickname', 'err-onb-handle', 'err-onb-general'].forEach((id) => {
+    document.getElementById(id).textContent = '';
+  });
+
+  syncOnboardingPreview();
+  document.getElementById('onboarding-modal').classList.add('open');
+}
+
+function closeOnboardingModal() {
+  document.getElementById('onboarding-modal').classList.remove('open');
+}
+
+function showAuthHelpBanner(title, desc, showNewTab = true) {
+  const banner = document.getElementById('auth-help-banner');
+  if (!banner) return;
+  document.getElementById('auth-help-title').textContent = title;
+  document.getElementById('auth-help-desc').textContent = desc;
+  const openTab = document.getElementById('btn-auth-open-tab');
+  if (openTab) {
+    openTab.href = window.location.href;
+    openTab.hidden = !showNewTab;
+  }
+  banner.classList.add('visible');
+}
+
+function hideAuthHelpBanner() {
+  document.getElementById('auth-help-banner')?.classList.remove('visible');
+}
+
 let signInPending = false;
 
 async function handleSignInFlow() {
   if (signInPending) return;
   signInPending = true;
+  hideAuthHelpBanner();
   const authButtons = [
     document.getElementById('btn-topbar-auth'),
     document.getElementById('btn-hero-signin'),
     document.getElementById('btn-invite-cta'),
+    document.getElementById('btn-auth-retry'),
   ].filter(Boolean);
   authButtons.forEach((b) => { b.disabled = true; });
 
   try {
     await signInWithGoogle();
+    hideAuthHelpBanner();
     showToast('Login concluído! Carregando seu perfil na nuvem...');
   } catch (err) {
     console.error('Google Sign-In error:', err?.code || err?.name, err?.message || err);
     const msg = formatAuthErrorMessage(err);
     showToast(msg, 8000);
+    if (err?.code === 'auth/popup-blocked') {
+      showAuthHelpBanner(
+        'Pop-up do Google bloqueado pelo navegador',
+        'Janelas embutidas costumam bloquear o login em pop-up. Clique em "Abrir em nova aba" ou libere pop-ups para este site e tente novamente.',
+        true
+      );
+    } else if (err?.code === 'auth/unauthorized-domain') {
+      showAuthHelpBanner(
+        `Domínio "${window.location.hostname}" não autorizado`,
+        `Adicione "${window.location.hostname}" em Firebase Console → Authentication → Settings → Authorized domains, ou use o link oficial de preview.`,
+        false
+      );
+    } else if (err?.code === 'auth/internal-error') {
+      showAuthHelpBanner(
+        'Falha ao abrir o login do Google',
+        'Se estiver usando o preview embutido, abra a página em uma nova aba e clique em "Entrar com Google".',
+        true
+      );
+    }
   } finally {
     signInPending = false;
     authButtons.forEach((b) => { b.disabled = false; });
@@ -922,6 +1091,7 @@ function bindEvents() {
   });
   document.getElementById('btn-hero-signin').addEventListener('click', handleSignInFlow);
   document.getElementById('btn-invite-cta').addEventListener('click', handleSignInFlow);
+  document.getElementById('btn-auth-retry')?.addEventListener('click', handleSignInFlow);
 
   document.getElementById('btn-copy-profile').addEventListener('click', () => {
     const target = state.viewedProfile || state.myProfile;
@@ -1245,11 +1415,25 @@ function bindEvents() {
   });
 
   // Edit profile modal handlers
+  document.getElementById('btn-edit-use-google-photo')?.addEventListener('click', () => {
+    const googlePhoto = sanitizePhotoUrl(state.user?.photoURL || state.myProfile?.photoURL || '');
+    if (!googlePhoto) return;
+    state.selectedPhotoURL = googlePhoto;
+    syncEditPhotoButtons();
+  });
+
+  document.getElementById('btn-edit-use-emoji')?.addEventListener('click', () => {
+    state.selectedPhotoURL = '';
+    syncEditPhotoButtons();
+  });
+
   document.getElementById('edit-avatar-picker').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-pick-avatar]');
     if (!btn) return;
     state.selectedAvatar = btn.dataset.pickAvatar;
+    state.selectedPhotoURL = '';
     document.querySelectorAll('[data-pick-avatar]').forEach((b) => b.classList.toggle('selected', b === btn));
+    syncEditPhotoButtons();
   });
 
   document.getElementById('edit-profile-form').addEventListener('submit', async (e) => {
@@ -1262,13 +1446,14 @@ function bindEvents() {
       title: document.getElementById('edit-title').value,
       favoriteGame: document.getElementById('edit-fav').value,
       bio: document.getElementById('edit-bio').value,
+      photoURL: state.selectedPhotoURL,
       isPublic: document.getElementById('edit-public').checked,
     };
     const check = validateProfileForm(formVals);
     document.getElementById('err-edit-nickname').textContent = check.errors.nickname || '';
     document.getElementById('err-edit-handle').textContent = check.errors.handle || '';
     document.getElementById('err-edit-bio').textContent = check.errors.bio || '';
-    document.getElementById('err-edit-general').textContent = '';
+    document.getElementById('err-edit-general').textContent = check.errors.photoURL || '';
     if (!check.valid) return;
 
     const btn = document.getElementById('btn-submit-edit');
@@ -1277,6 +1462,8 @@ function bindEvents() {
       const updated = await updateProfileIdentity(state.user.uid, state.myProfile.handle, {
         ...check.cleaned,
         avatar: state.selectedAvatar,
+        photoURL: check.cleaned.photoURL,
+        onboardingDone: true,
         isPublic: formVals.isPublic,
       });
       state.myProfile = updated;
@@ -1290,6 +1477,119 @@ function bindEvents() {
       showToast('Perfil atualizado e salvo na nuvem!');
     } catch (err) {
       document.getElementById('err-edit-general').textContent = err?.message || 'Erro ao salvar perfil.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // First-login onboarding modal handlers
+  document.getElementById('btn-onb-use-google-photo')?.addEventListener('click', () => {
+    const googlePhoto = sanitizePhotoUrl(state.user?.photoURL || '');
+    if (!googlePhoto) return;
+    state.onbSelectedPhotoURL = googlePhoto;
+    syncOnboardingPreview();
+  });
+
+  document.getElementById('btn-onb-use-emoji')?.addEventListener('click', () => {
+    state.onbSelectedPhotoURL = '';
+    syncOnboardingPreview();
+  });
+
+  document.getElementById('onb-avatar-picker')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-onb-avatar]');
+    if (!btn) return;
+    state.onbSelectedAvatar = btn.dataset.onbAvatar;
+    state.onbSelectedPhotoURL = '';
+    document.querySelectorAll('[data-onb-avatar]').forEach((b) => b.classList.toggle('selected', b === btn));
+    syncOnboardingPreview();
+  });
+
+  document.getElementById('onb-nickname')?.addEventListener('input', (e) => {
+    if (!state.onbHandleTouched) {
+      const base = normalizeHandle(e.target.value);
+      if (base.length >= 3) {
+        document.getElementById('onb-handle').value = base;
+      }
+    }
+    syncOnboardingPreview();
+  });
+
+  document.getElementById('onb-handle')?.addEventListener('input', () => {
+    state.onbHandleTouched = true;
+    syncOnboardingPreview();
+  });
+
+  document.getElementById('btn-onb-keep-google')?.addEventListener('click', async () => {
+    if (!state.myProfile || !state.user) return;
+    const btn = document.getElementById('btn-onb-keep-google');
+    btn.disabled = true;
+    try {
+      const defaults = buildGoogleOnboardingDefaults(state.user, state.localSummary);
+      const updated = await updateProfileIdentity(state.user.uid, state.myProfile.handle, {
+        nickname: defaults.nickname,
+        handle: state.myProfile.handle,
+        avatar: state.myProfile.avatar || defaults.avatar,
+        photoURL: defaults.photoURL,
+        title: state.myProfile.title || 'Desafiante',
+        bio: state.myProfile.bio || '',
+        favoriteGame: document.getElementById('onb-fav').value || state.myProfile.favoriteGame || 'POKER',
+        isPublic: state.myProfile.isPublic !== false,
+        onboardingDone: true,
+      });
+      state.myProfile = updated;
+      state.viewedProfile = updated;
+      setActivePlayerIdentity(updated);
+      await refreshDirectory();
+      closeOnboardingModal();
+      renderAll();
+      showToast('Dados do Google aplicados ao seu perfil!');
+    } catch (err) {
+      document.getElementById('err-onb-general').textContent = err?.message || 'Erro ao salvar perfil.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('onboarding-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.myProfile || !state.user) return;
+
+    const formVals = {
+      nickname: document.getElementById('onb-nickname').value,
+      handle: document.getElementById('onb-handle').value,
+      title: state.myProfile.title || 'Desafiante',
+      favoriteGame: document.getElementById('onb-fav').value || 'POKER',
+      bio: state.myProfile.bio || '',
+      photoURL: state.onbSelectedPhotoURL,
+      isPublic: state.myProfile.isPublic !== false,
+    };
+    const check = validateProfileForm(formVals);
+    document.getElementById('err-onb-nickname').textContent = check.errors.nickname || '';
+    document.getElementById('err-onb-handle').textContent = check.errors.handle || '';
+    document.getElementById('err-onb-general').textContent = check.errors.photoURL || '';
+    if (!check.valid) return;
+
+    const btn = document.getElementById('btn-onb-save');
+    btn.disabled = true;
+    try {
+      const updated = await updateProfileIdentity(state.user.uid, state.myProfile.handle, {
+        ...check.cleaned,
+        avatar: state.onbSelectedAvatar,
+        photoURL: check.cleaned.photoURL,
+        isPublic: formVals.isPublic,
+        onboardingDone: true,
+      });
+      state.myProfile = updated;
+      setActivePlayerIdentity(updated);
+      if (isViewingOwnCloudProfile() || state.viewedProfile?.uid === updated.uid) {
+        state.viewedProfile = updated;
+      }
+      await refreshDirectory();
+      closeOnboardingModal();
+      renderAll();
+      showToast('Perfil configurado! Pronto para jogar com amigos.');
+    } catch (err) {
+      document.getElementById('err-onb-general').textContent = err?.message || 'Erro ao salvar perfil.';
     } finally {
       btn.disabled = false;
     }
@@ -1346,6 +1646,7 @@ async function boot() {
       state.user = user || null;
 
       if (user) {
+        hideAuthHelpBanner();
         try {
           let myProf = await ensureUserProfile(user, state.localSummary);
           const flushed = await flushQueuedEventsToCloud(user.uid);
@@ -1359,13 +1660,26 @@ async function boot() {
             await loadProfileSubdata(myProf);
           }
           await refreshDirectory();
+
+          // Prompt first-time Google users to confirm their Google photo/name or create a custom nick
+          if (myProf && myProf.onboardingDone === false && !state.onbShownOnce) {
+            openOnboardingModal();
+          }
         } catch (err) {
           console.error('Profile sync error after Google login:', err);
           const detail = String(err?.message || '');
-          const msg = detail.includes('permission-denied') || detail.includes('PERMISSION_DENIED')
-            ? 'Login Google ok, mas sem permissão no Firestore para criar/ler o perfil.'
+          const isPerm = detail.includes('permission-denied') || detail.includes('PERMISSION_DENIED') || detail.includes('Missing or insufficient permissions');
+          const msg = isPerm
+            ? 'Login Google concluído, mas o Firestore negou a criação do perfil.'
             : 'Conectado ao Google, mas houve erro ao carregar dados do perfil.';
-          showToast(msg, 7000);
+          showToast(msg, 8000);
+          if (isPerm) {
+            showAuthHelpBanner(
+              'Conectado ao Google, mas houve bloqueio de permissão no banco',
+              'Tente recarregar a página em alguns segundos. Se continuar acontecendo, verifique as regras publicadas do Firestore.',
+              false
+            );
+          }
         }
       } else {
         state.myProfile = null;

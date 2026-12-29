@@ -31,6 +31,17 @@
           "maxLength": 12,
           "description": "Emoji ou emblema do avatar do jogador."
         },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "pattern": "^(|https://[^ ]+)$",
+          "description": "URL HTTPS opcional da foto de perfil do Google (vazia quando o jogador escolhe apenas emoji)."
+        },
+        "onboardingDone": {
+          "type": "boolean",
+          "description": "Indica se o jogador já concluiu a escolha inicial de nome, nick e avatar após o primeiro login."
+        },
         "title": {
           "type": "string",
           "minLength": 2,

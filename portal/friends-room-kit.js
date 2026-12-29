@@ -24,11 +24,14 @@ const DEFAULT_REACTIONS = [
 export function setActivePlayerIdentity(profile) {
   if (!profile || typeof localStorage === 'undefined') return;
   try {
+    const rawPhoto = String(profile.photoURL || '').trim();
+    const safePhoto = rawPhoto.length <= 500 && /^https:\/\/[^\s]+$/.test(rawPhoto) ? rawPhoto : '';
     const payload = {
       uid: String(profile.uid || ''),
       handle: String(profile.handle || ''),
       nickname: String(profile.nickname || 'Estrategista').slice(0, 32),
       avatar: String(profile.avatar || '🦊').slice(0, 8),
+      photoURL: safePhoto,
       updatedAt: Date.now(),
     };
     localStorage.setItem(ACTIVE_PROFILE_STORAGE_KEY, JSON.stringify(payload));
@@ -47,7 +50,7 @@ export function getActivePlayerIdentity() {
   } catch {
     // ignore
   }
-  return { uid: '', handle: '', nickname: '', avatar: '🦊' };
+  return { uid: '', handle: '', nickname: '', avatar: '🦊', photoURL: '' };
 }
 
 // Warm cached nickname from local SQLite arena profile if localStorage is empty

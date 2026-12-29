@@ -29,6 +29,8 @@ import {
   applyArenaEventToProfile,
   normalizeHandle,
   suggestDefaultHandle,
+  sanitizePhotoUrl,
+  buildGoogleOnboardingDefaults,
 } from '/arena/profileMetrics.js';
 
 export const OperationType = Object.freeze({
@@ -227,54 +229,239 @@ export async function ensureUserProfile(user, localSummary = null) {
     return existing;
   }
 
-  let candidateHandle = suggestDefaultHandle(user.displayName || user.email?.split('@')[0], user.uid);
+  const defaults = buildGoogleOnboardingDefaults(user, localSummary);
+  let candidateHandle = defaults.handle;
   const available = await isHandleAvailable(candidateHandle, user.uid);
   if (!available) {
     const rand = Math.floor(100 + Math.random() * 899);
     candidateHandle = `${candidateHandle.slice(0, 19)}_${rand}`.slice(0, 24);
   }
 
-  const rawNick = String(user.displayName || localSummary?.profile?.nickname || '').trim();
-  const safeNick = rawNick.length >= 2 ? rawNick.slice(0, 32) : 'Estrategista';
-
   const profileData = createDefaultProfileData({
     uid: user.uid,
     handle: candidateHandle,
-    nickname: safeNick,
-    avatar: localSummary?.profile?.avatar || '🦊',
+    nickname: defaults.nickname,
+    avatar: defaults.avatar,
+    photoURL: defaults.photoURL,
+    onboardingDone: false,
     title: localSummary?.profile?.title || 'Desafiante',
-    favoriteGame: 'POKER',
+    favoriteGame: defaults.favoriteGame,
     isPublic: true,
     localSummary,
   });
 
-  const batch = writeBatch(db);
   const profileRef = doc(db, 'profiles', user.uid);
   const handleRef = doc(db, 'handles', profileData.handle);
   const privateRef = doc(db, 'users_private', user.uid);
+  const safeEmail = String(user.email || 'usuario@royalarena.local').trim().slice(0, 160);
 
-  batch.set(profileRef, {
+  let privateExists = false;
+  let privateCheckErrCode = null;
+  try {
+    const privSnap = await getDoc(privateRef);
+    privateExists = privSnap.exists();
+  } catch (privErr) {
+    privateExists = false;
+    privateCheckErrCode = privErr?.code || 'unknown';
+  }
+
+  const profilePayload = {
     ...profileData,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
-  batch.set(handleRef, {
+  };
+  const handlePayload = {
     handle: profileData.handle,
     uid: user.uid,
     createdAt: serverTimestamp(),
-  });
-  batch.set(privateRef, {
+  };
+  const privateCreatePayload = {
     uid: user.uid,
-    email: String(user.email || 'usuario@royalarena.local').slice(0, 160),
+    email: safeEmail,
     shareEnabled: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
+  const privateUpdatePayload = {
+    email: safeEmail,
+    shareEnabled: true,
+    updatedAt: serverTimestamp(),
+  };
+
+  const batch = writeBatch(db);
+  batch.set(profileRef, profilePayload);
+  batch.set(handleRef, handlePayload);
+  if (privateExists) {
+    batch.update(privateRef, privateUpdatePayload);
+  } else {
+    batch.set(privateRef, privateCreatePayload);
+  }
 
   try {
     await batch.commit();
     return await getProfileByUid(user.uid);
   } catch (error) {
+    // Inspect auth token claims (booleans/provider only — no PII)
+    let tokenDiag = { refreshed: false, emailVerifiedClaim: null, signInProvider: null, hasEmailClaim: null };
+    try {
+      const tokenRes = await user.getIdTokenResult(true);
+      tokenDiag = {
+        refreshed: true,
+        emailVerifiedClaim: tokenRes?.claims?.email_verified ?? null,
+        signInProvider: tokenRes?.claims?.firebase?.sign_in_provider ?? null,
+        hasEmailClaim: Boolean(tokenRes?.claims?.email),
+      };
+    } catch (tokErr) {
+      tokenDiag.tokenErrCode = tokErr?.code || 'token-err';
+    }
+
+    // If the batch was denied, run the exact same strict writes in dependency order
+    // (profile -> handle -> users_private) to both work around any batch-level
+    // existsAfter/token-propagation quirk AND pinpoint the exact failing collection.
+    const isPerm = error?.code === 'permission-denied' || String(error?.message || '').includes('Missing or insufficient permissions');
+    if (isPerm) {
+      let failingStep = 'profile_create';
+      let failingPath = `profiles/${user.uid}`;
+      let stepError = null;
+
+      let usedLegacySchema = false;
+      try {
+        await setDoc(profileRef, profilePayload);
+      } catch (e1) {
+        stepError = e1;
+        const e1Perm = e1?.code === 'permission-denied' || String(e1?.message || '').includes('Missing or insufficient permissions');
+        if (e1Perm) {
+          // Test the 23 required core keys (without optional photoURL/onboardingDone)
+          // in case the deployed ruleset rejects those optional fields.
+          const legacyPayload = { ...profilePayload };
+          delete legacyPayload.photoURL;
+          delete legacyPayload.onboardingDone;
+          try {
+            await setDoc(profileRef, legacyPayload);
+            stepError = null;
+            usedLegacySchema = true;
+            console.warn('ensureUserProfile succeeded with 23 core keys (live rules rejected optional photoURL/onboardingDone).');
+          } catch (e1Legacy) {
+            stepError = e1Legacy;
+          }
+        }
+      }
+
+      if (!stepError) {
+        failingStep = 'handle_create';
+        failingPath = `handles/${profileData.handle}`;
+        try {
+          await setDoc(handleRef, handlePayload);
+        } catch (e2) {
+          // Non-fatal if profile succeeded; report clearly below
+          console.error('ensureUserProfile handle_create failed:', {
+            code: e2?.code || null,
+            message: e2?.message || String(e2),
+            handle: profileData.handle,
+            tokenDiag,
+          });
+        }
+
+        failingStep = 'private_write';
+        failingPath = `users_private/${user.uid}`;
+        try {
+          if (privateExists) {
+            await updateDoc(privateRef, privateUpdatePayload);
+          } else {
+            await setDoc(privateRef, privateCreatePayload);
+          }
+        } catch (e3) {
+          // If private doc already existed despite the earlier getDoc check failing, retry update.
+          if (!privateExists && (e3?.code === 'permission-denied' || String(e3?.message || '').includes('Missing or insufficient permissions'))) {
+            try {
+              await updateDoc(privateRef, privateUpdatePayload);
+            } catch (e3b) {
+              console.error('ensureUserProfile private_write failed:', {
+                code: e3b?.code || null,
+                message: e3b?.message || String(e3b),
+                privateExists,
+                privateCheckErrCode,
+                tokenDiag,
+              });
+            }
+          } else {
+            console.error('ensureUserProfile private_write failed:', {
+              code: e3?.code || null,
+              message: e3?.message || String(e3),
+              privateExists,
+              privateCheckErrCode,
+              tokenDiag,
+            });
+          }
+        }
+
+        // Profile creation succeeded via ordered write!
+        const created = await getProfileByUid(user.uid);
+        if (created) {
+          if (usedLegacySchema) {
+            // Preserve local Google photo & onboarding flag in memory when cloud rules omit them.
+            return {
+              ...created,
+              photoURL: created.photoURL ?? profileData.photoURL,
+              onboardingDone: created.onboardingDone ?? false,
+            };
+          }
+          return created;
+        }
+      }
+
+      const finalErr = stepError || error;
+      console.error('ensureUserProfile batch failed:', {
+        code: finalErr?.code || null,
+        message: finalErr?.message || String(finalErr),
+        failingStep,
+        failingPath,
+        usedLegacySchema,
+        legacyAlsoDenied: failingStep === 'profile_create' && Boolean(stepError),
+        handle: profileData.handle,
+        handleLen: profileData.handle.length,
+        nickLen: profileData.nickname.length,
+        avatarLen: profileData.avatar.length,
+        titleLen: profileData.title.length,
+        bioLen: profileData.bio.length,
+        favoriteGame: profileData.favoriteGame,
+        hasPhotoURL: Boolean(profileData.photoURL),
+        photoURLLen: profileData.photoURL.length,
+        photoStartsHttps: profileData.photoURL ? profileData.photoURL.startsWith('https://') : null,
+        photoHasSpace: profileData.photoURL ? profileData.photoURL.includes(' ') : null,
+        achLen: profileData.achievements.length,
+        ach0Len: profileData.achievements.length ? String(profileData.achievements[0]).length : 0,
+        masteredLen: profileData.masteredSkills.length,
+        scalarNums: {
+          xp: profileData.xp,
+          gamesPlayed: profileData.gamesPlayed,
+          gamesWon: profileData.gamesWon,
+          optimalMoves: profileData.optimalMoves,
+          puzzlesSolved: profileData.puzzlesSolved,
+          learnedCount: profileData.learnedCount,
+        },
+        pokerStats: profileData.pokerStats,
+        chessStats: profileData.chessStats,
+        checkersStats: profileData.checkersStats,
+        ludoStats: profileData.ludoStats,
+        poolStats: profileData.poolStats,
+        privateExists,
+        privateCheckErrCode,
+        tokenDiag,
+        profileKeys: Object.keys(profilePayload),
+        emailLen: safeEmail.length,
+      });
+      handleFirestoreError(finalErr, OperationType.CREATE, failingPath);
+    }
+
+    console.error('ensureUserProfile batch failed:', {
+      code: error?.code || null,
+      message: error?.message || String(error),
+      handle: profileData.handle,
+      privateExists,
+      privateCheckErrCode,
+      tokenDiag,
+    });
     handleFirestoreError(error, OperationType.CREATE, `profiles/${user.uid}`);
   }
 }
@@ -291,9 +478,7 @@ export async function updateProfileIdentity(uid, oldHandle, updates) {
     }
   }
 
-  const batch = writeBatch(db);
-  const profileRef = doc(db, 'profiles', uid);
-  batch.update(profileRef, {
+  const payload = {
     handle: nextHandle || oldHandle,
     nickname: String(updates.nickname).trim().slice(0, 32),
     avatar: String(updates.avatar).trim().slice(0, 12),
@@ -302,7 +487,18 @@ export async function updateProfileIdentity(uid, oldHandle, updates) {
     favoriteGame: updates.favoriteGame,
     isPublic: Boolean(updates.isPublic),
     updatedAt: serverTimestamp(),
-  });
+  };
+
+  if (updates.photoURL !== undefined) {
+    payload.photoURL = sanitizePhotoUrl(updates.photoURL);
+  }
+  if (updates.onboardingDone !== undefined) {
+    payload.onboardingDone = Boolean(updates.onboardingDone);
+  }
+
+  const batch = writeBatch(db);
+  const profileRef = doc(db, 'profiles', uid);
+  batch.update(profileRef, payload);
 
   if (changedHandle) {
     batch.set(doc(db, 'handles', nextHandle), {
@@ -319,6 +515,39 @@ export async function updateProfileIdentity(uid, oldHandle, updates) {
     await batch.commit();
     return await getProfileByUid(uid);
   } catch (error) {
+    const isPerm = error?.code === 'permission-denied' || String(error?.message || '').includes('Missing or insufficient permissions');
+    const hasOptionalFields = 'photoURL' in payload || 'onboardingDone' in payload;
+    if (isPerm && hasOptionalFields) {
+      // Retry without optional photoURL/onboardingDone for compatibility with legacy rulesets.
+      const legacyPayload = { ...payload };
+      delete legacyPayload.photoURL;
+      delete legacyPayload.onboardingDone;
+      const legacyBatch = writeBatch(db);
+      legacyBatch.update(profileRef, legacyPayload);
+      if (changedHandle) {
+        legacyBatch.set(doc(db, 'handles', nextHandle), {
+          handle: nextHandle,
+          uid,
+          createdAt: serverTimestamp(),
+        });
+        if (oldHandle) {
+          legacyBatch.delete(doc(db, 'handles', oldHandle));
+        }
+      }
+      try {
+        await legacyBatch.commit();
+        const updated = await getProfileByUid(uid);
+        if (updated) {
+          return {
+            ...updated,
+            photoURL: payload.photoURL !== undefined ? payload.photoURL : (updated.photoURL || ''),
+            onboardingDone: payload.onboardingDone !== undefined ? payload.onboardingDone : (updated.onboardingDone ?? true),
+          };
+        }
+      } catch (legacyErr) {
+        handleFirestoreError(legacyErr, OperationType.UPDATE, `profiles/${uid}`);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, `profiles/${uid}`);
   }
 }

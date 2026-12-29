@@ -57,11 +57,11 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function' && !wind
             if (prof) {
               setActivePlayerIdentity(prof);
             } else if (user.displayName) {
-              setActivePlayerIdentity({ uid: signedInUid, nickname: user.displayName, avatar: '🦊', handle: '' });
+              setActivePlayerIdentity({ uid: signedInUid, nickname: user.displayName, avatar: '🦊', photoURL: user.photoURL || '', handle: '' });
             }
           } catch {
             if (user.displayName) {
-              setActivePlayerIdentity({ uid: signedInUid, nickname: user.displayName, avatar: '🦊', handle: '' });
+              setActivePlayerIdentity({ uid: signedInUid, nickname: user.displayName, avatar: '🦊', photoURL: user.photoURL || '', handle: '' });
             }
           }
         }

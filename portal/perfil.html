@@ -268,6 +268,57 @@
       color: var(--text-secondary);
     }
 
+    .auth-help-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 15px 18px;
+      margin-bottom: 20px;
+      border-radius: var(--radius-md);
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      flex-wrap: wrap;
+    }
+
+    .auth-help-banner.visible {
+      display: flex;
+    }
+
+    .auth-help-copy {
+      flex: 1 1 360px;
+      min-width: 0;
+    }
+
+    .auth-help-copy strong {
+      display: block;
+      font-size: 14px;
+      color: var(--text-primary);
+      margin-bottom: 2px;
+    }
+
+    .auth-help-copy span {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .auth-help-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .auth-help-actions a {
+      text-decoration: none;
+    }
+
+    .auth-help-actions [hidden] {
+      display: none;
+    }
+
     /* =====================================================================
        PROFILE HEADER SURFACE (Single Elevation)
        ===================================================================== */
@@ -305,6 +356,17 @@
       place-items: center;
       font-size: 38px;
       flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .avatar-box img,
+    .friend-avatar img,
+    .onb-preview-avatar img,
+    .photo-choice-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }
 
     .identity-copy {
@@ -942,6 +1004,7 @@
       place-items: center;
       font-size: 22px;
       flex-shrink: 0;
+      overflow: hidden;
     }
 
     .friend-name {
@@ -1075,6 +1138,79 @@
     .av-opt.selected {
       border-color: var(--gold);
       background: var(--gold-dim);
+    }
+
+    .avatar-mode-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .photo-choice-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .photo-choice-btn.active {
+      border-color: var(--gold);
+      background: var(--gold-dim);
+      color: var(--gold-bright);
+    }
+
+    .photo-choice-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--bg-surface-alt);
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .onb-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .onb-preview-avatar {
+      width: 68px;
+      height: 68px;
+      border-radius: 14px;
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      font-size: 34px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .onb-sub {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .field-hint {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 4px;
     }
 
     .modal-footer {
@@ -1346,6 +1482,18 @@
         <p id="invite-banner-desc">Crie seu perfil com sua conta Google para salvar seu desempenho em todas as 5 arenas e comparar sua evolução.</p>
       </div>
       <button class="btn-primary" id="btn-invite-cta" type="button">Criar Meu Perfil</button>
+    </section>
+
+    <!-- Actionable Auth Help Banner (e.g. popup blocked in iframe) -->
+    <section class="auth-help-banner" id="auth-help-banner" role="alert" aria-live="polite">
+      <div class="auth-help-copy">
+        <strong id="auth-help-title">Janela do Google bloqueada</strong>
+        <span id="auth-help-desc">Permita pop-ups para este site ou abra esta página em uma nova aba para entrar com o Google.</span>
+      </div>
+      <div class="auth-help-actions">
+        <a class="btn-primary" id="btn-auth-open-tab" href="/perfil" target="_blank" rel="noopener noreferrer">Abrir em nova aba</a>
+        <button class="btn-secondary" id="btn-auth-retry" type="button">Tentar novamente</button>
+      </div>
     </section>
 
     <!-- Profile Hero Header -->
@@ -1693,7 +1841,14 @@
       <h2 id="edit-modal-title">Editar Perfil Compartilhável</h2>
       <form class="form-grid" id="edit-profile-form" novalidate>
         <div class="field">
-          <label>Avatar</label>
+          <label>Foto ou Avatar</label>
+          <div class="avatar-mode-bar" id="edit-photo-mode-bar">
+            <button type="button" class="photo-choice-btn" id="btn-edit-use-google-photo" hidden>
+              <span class="photo-choice-thumb" id="edit-google-photo-thumb"></span>
+              <span>Usar foto do Google</span>
+            </button>
+            <button type="button" class="photo-choice-btn" id="btn-edit-use-emoji">Usar emoji</button>
+          </div>
           <div class="avatar-picker" id="edit-avatar-picker"></div>
         </div>
 
@@ -1798,6 +1953,65 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- First-Login Onboarding Modal -->
+  <div class="modal-backdrop" id="onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onb-modal-title">
+    <div class="modal-card">
+      <div class="onb-header">
+        <div class="onb-preview-avatar" id="onb-preview-avatar" aria-hidden="true">🦊</div>
+        <div>
+          <h2 id="onb-modal-title" style="margin-bottom:2px;">Bem-vindo à Arena!</h2>
+          <p class="onb-sub">Usamos seu nome e foto do Google — personalize seu nick ou mantenha como está.</p>
+        </div>
+      </div>
+
+      <form class="form-grid" id="onboarding-form" novalidate>
+        <div class="field">
+          <label>Foto de perfil</label>
+          <div class="avatar-mode-bar">
+            <button type="button" class="photo-choice-btn" id="btn-onb-use-google-photo" hidden>
+              <span class="photo-choice-thumb" id="onb-google-photo-thumb"></span>
+              <span>Usar foto do Google</span>
+            </button>
+            <button type="button" class="photo-choice-btn" id="btn-onb-use-emoji">Escolher emoji</button>
+          </div>
+          <div class="avatar-picker" id="onb-avatar-picker" hidden></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="onb-nickname">Seu Nome ou Nick</label>
+            <input id="onb-nickname" type="text" maxlength="32" placeholder="Ex: Fábio GTO" required />
+            <div class="field-error" id="err-onb-nickname"></div>
+          </div>
+          <div class="field">
+            <label for="onb-handle">@Handle (link público)</label>
+            <input id="onb-handle" type="text" maxlength="24" placeholder="ex: fabio_gto" required />
+            <div class="field-error" id="err-onb-handle"></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="onb-fav">Arena Favorita</label>
+          <select id="onb-fav">
+            <option value="POKER">Pôquer GTO</option>
+            <option value="CHESS">Xadrez Grandmaster</option>
+            <option value="CHECKERS">Damas Brasileiras</option>
+            <option value="LUDO">Royal Ludo</option>
+            <option value="POOL">Sinuca 3D</option>
+          </select>
+          <div class="field-hint" id="onb-link-preview">Seu link: /perfil?u=...</div>
+        </div>
+
+        <div class="field-error" id="err-onb-general"></div>
+
+        <div class="modal-footer">
+          <button class="btn-secondary" id="btn-onb-keep-google" type="button">Manter dados do Google</button>
+          <button class="btn-primary" id="btn-onb-save" type="submit">Salvar Meu Perfil</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -5,6 +5,8 @@ import {
   SKILL_CURRICULUM,
   normalizeHandle,
   suggestDefaultHandle,
+  sanitizePhotoUrl,
+  buildGoogleOnboardingDefaults,
   validateProfileForm,
   validateLearningForm,
   createDefaultProfileData,
@@ -74,6 +76,36 @@ describe('Shared Friend Profiles, Performance Metrics & Learning Tracker', () =>
     assert.equal(invalidLearn.valid, false);
     assert.ok(invalidLearn.errors.topic);
     assert.ok(invalidLearn.errors.note);
+
+    // Sanitização de foto Google (HTTPS apenas) e defaults de onboarding
+    assert.equal(
+      sanitizePhotoUrl('https://lh3.googleusercontent.com/a/avatar=s96-c'),
+      'https://lh3.googleusercontent.com/a/avatar=s96-c'
+    );
+    assert.equal(sanitizePhotoUrl('javascript:alert(1)'), '');
+    assert.equal(sanitizePhotoUrl('http://insecure.example/a.png'), '');
+    assert.equal(sanitizePhotoUrl(`https://example.com/${'a'.repeat(500)}`), '');
+
+    const badPhotoForm = validateProfileForm({
+      nickname: 'Carlos GTO',
+      handle: 'carlos_gto',
+      title: 'Estudante GTO',
+      bio: '',
+      favoriteGame: 'POKER',
+      photoURL: 'javascript:alert(1)',
+    });
+    assert.equal(badPhotoForm.valid, false);
+    assert.ok(badPhotoForm.errors.photoURL);
+
+    const onb = buildGoogleOnboardingDefaults({
+      uid: 'uid_google_1234',
+      displayName: 'Fábio Sousa',
+      email: 'fsousa@gmail.com',
+      photoURL: 'https://lh3.googleusercontent.com/a/test=s96-c',
+    });
+    assert.equal(onb.nickname, 'Fábio Sousa');
+    assert.match(onb.handle, /^[a-z0-9_]{3,24}$/);
+    assert.equal(onb.photoURL, 'https://lh3.googleusercontent.com/a/test=s96-c');
   });
 
   it('aplica eventos das 5 arenas, calcula diagnóstico de desempenho e compara amigos', () => {

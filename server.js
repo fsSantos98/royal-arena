@@ -75,7 +75,8 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
     const rawUrl = req.url || '/';
 
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
 
     if (rawUrl.startsWith('/api/arena/')) {

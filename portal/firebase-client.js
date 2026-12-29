@@ -105,9 +105,43 @@ export async function initFirebase() {
   return initPromise;
 }
 
-export async function signInWithGoogle() {
-  const { auth } = await initFirebase();
-  return signInWithPopup(auth, googleProvider);
+export function formatAuthErrorMessage(err) {
+  const code = err?.code || '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Domínio "${host}" não está autorizado no Firebase Auth. Abra pelo link oficial de preview ou adicione "${host}" em Firebase Console → Authentication → Settings → Authorized domains.`;
+    case 'auth/popup-blocked':
+      return 'O navegador bloqueou a janela do Google. Permita pop-ups para este site ou abra a página em uma nova aba.';
+    case 'auth/popup-closed-by-user':
+      return 'Login cancelado: a janela do Google foi fechada antes de concluir.';
+    case 'auth/cancelled-popup-request':
+      return 'Outra tentativa de login já estava aberta. Tente novamente.';
+    case 'auth/operation-not-allowed':
+      return 'O provedor de login Google está desativado no Firebase Console.';
+    case 'auth/network-request-failed':
+      return 'Falha de rede ao conectar com o Google. Verifique sua conexão ou bloqueadores de anúncios.';
+    case 'auth/internal-error':
+      return 'Erro interno no login do Google. Se estiver dentro de uma janela embutida, abra em uma nova aba e tente novamente.';
+    case 'auth/web-storage-unsupported':
+      return 'Armazenamento local ou cookies de terceiros estão bloqueados neste navegador.';
+    case 'auth/invalid-api-key':
+    case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
+      return 'Chave de configuração do Firebase inválida.';
+    default:
+      return code
+        ? `Não foi possível concluir o login com Google (${code}).`
+        : 'Não foi possível concluir o login com Google.';
+  }
+}
+
+export function signInWithGoogle() {
+  // Call signInWithPopup synchronously when Firebase is already initialized so
+  // browsers (especially mobile Safari/Chrome and iframes) preserve the user gesture.
+  if (authInstance && googleProvider) {
+    return signInWithPopup(authInstance, googleProvider);
+  }
+  return initFirebase().then(({ auth }) => signInWithPopup(auth, googleProvider));
 }
 
 export async function signOutUser() {
@@ -200,10 +234,13 @@ export async function ensureUserProfile(user, localSummary = null) {
     candidateHandle = `${candidateHandle.slice(0, 19)}_${rand}`.slice(0, 24);
   }
 
+  const rawNick = String(user.displayName || localSummary?.profile?.nickname || '').trim();
+  const safeNick = rawNick.length >= 2 ? rawNick.slice(0, 32) : 'Estrategista';
+
   const profileData = createDefaultProfileData({
     uid: user.uid,
     handle: candidateHandle,
-    nickname: (user.displayName || localSummary?.profile?.nickname || 'Estrategista').slice(0, 32),
+    nickname: safeNick,
     avatar: localSummary?.profile?.avatar || '🦊',
     title: localSummary?.profile?.title || 'Desafiante',
     favoriteGame: 'POKER',

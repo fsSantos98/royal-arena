@@ -15,7 +15,8 @@ describe('Unified Server HTTP Smoke Tests', () => {
         const res = await fetch(`${base}${route}`);
         assert.equal(res.status, 200, `Rota ${route} deveria retornar 200`);
         assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
-        assert.equal(res.headers.get('referrer-policy'), 'same-origin');
+        assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+        assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
       }
 
       // Redirecionamentos limpos sem barra final

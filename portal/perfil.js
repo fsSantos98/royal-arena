@@ -14,6 +14,7 @@ import {
 import {
   initFirebase,
   signInWithGoogle,
+  formatAuthErrorMessage,
   signOutUser,
   onAuthChange,
   getProfileByUid,
@@ -71,13 +72,13 @@ const state = {
 
 let toastTimer = null;
 
-function showToast(message) {
+function showToast(message, durationMs = 3200) {
   const el = document.getElementById('status-toast');
   if (!el) return;
   el.textContent = message;
   el.classList.add('visible');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('visible'), 3200);
+  toastTimer = setTimeout(() => el.classList.remove('visible'), durationMs);
 }
 
 function escapeHtml(str) {
@@ -877,15 +878,28 @@ function closeEditModal() {
   document.getElementById('edit-modal').classList.remove('open');
 }
 
+let signInPending = false;
+
 async function handleSignInFlow() {
+  if (signInPending) return;
+  signInPending = true;
+  const authButtons = [
+    document.getElementById('btn-topbar-auth'),
+    document.getElementById('btn-hero-signin'),
+    document.getElementById('btn-invite-cta'),
+  ].filter(Boolean);
+  authButtons.forEach((b) => { b.disabled = true; });
+
   try {
     await signInWithGoogle();
     showToast('Login concluído! Carregando seu perfil na nuvem...');
   } catch (err) {
-    const msg = err?.code === 'auth/popup-closed-by-user'
-      ? 'Login cancelado.'
-      : 'Não foi possível concluir o login com Google.';
-    showToast(msg);
+    console.error('Google Sign-In error:', err?.code || err?.name, err?.message || err);
+    const msg = formatAuthErrorMessage(err);
+    showToast(msg, 8000);
+  } finally {
+    signInPending = false;
+    authButtons.forEach((b) => { b.disabled = false; });
   }
 }
 
@@ -1290,12 +1304,19 @@ async function boot() {
   state.requestedUid = params.get('uid') || null;
   state.inviteFromHandle = normalizeHandle(params.get('invite') || '') || null;
 
+  // Start Firebase initialization immediately so authInstance is ready
+  // synchronously before the user clicks "Entrar com Google".
+  const firebaseReadyPromise = initFirebase().catch((err) => {
+    console.error('Firebase init error:', err);
+    throw err;
+  });
+
   await Promise.all([loadLocalSummary(), loadRivalries()]);
   state.viewedProfile = buildLocalPreviewProfile();
   renderAll();
 
   try {
-    await initFirebase();
+    await firebaseReadyPromise;
     await refreshDirectory();
 
     if (state.requestedHandle) {
@@ -1339,7 +1360,12 @@ async function boot() {
           }
           await refreshDirectory();
         } catch (err) {
-          showToast('Conectado, mas houve erro ao carregar dados do perfil.');
+          console.error('Profile sync error after Google login:', err);
+          const detail = String(err?.message || '');
+          const msg = detail.includes('permission-denied') || detail.includes('PERMISSION_DENIED')
+            ? 'Login Google ok, mas sem permissão no Firestore para criar/ler o perfil.'
+            : 'Conectado ao Google, mas houve erro ao carregar dados do perfil.';
+          showToast(msg, 7000);
         }
       } else {
         state.myProfile = null;
@@ -1353,7 +1379,8 @@ async function boot() {
 
       renderAll();
     });
-  } catch {
+  } catch (err) {
+    console.error('Perfil boot error:', err);
     renderAll();
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'royal-arena-v1';
+const CACHE_NAME = 'royal-arena-v2';
 const STATIC_SHELL = [
   '/',
   '/manifest.json',
@@ -31,8 +31,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API calls or SSE event streams
-  if (url.pathname.includes('/api/') || url.pathname.includes('/events')) return;
+  // Never cache API calls, SSE streams, Firebase config, or Auth handler routes
+  if (
+    url.pathname.includes('/api/') ||
+    url.pathname.includes('/events') ||
+    url.pathname.startsWith('/__/auth/') ||
+    url.pathname === '/firebase-applet-config.json'
+  ) {
+    return;
+  }
 
   const isHtml = req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
   if (isHtml) {
@@ -46,6 +53,22 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() => caches.match(req).then((cached) => cached || caches.match('/')))
+    );
+    return;
+  }
+
+  // Keep portal auth/profile scripts fresh (network-first with cache fallback)
+  if (url.pathname.startsWith('/portal/') && url.pathname.endsWith('.js')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
     );
     return;
   }

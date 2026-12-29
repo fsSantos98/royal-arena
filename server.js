@@ -10,6 +10,7 @@ import { createAppServer as createCheckersServer } from './checkers/src/server.j
 import { closeDb as closeCheckersDb } from './checkers/src/server/db.js';
 import { handleArenaApi } from './arena/arenaRouter.js';
 import { handleLudoApi } from './ludo/src/server/lanManager.js';
+import { handlePoolApi } from './pool/src/server/poolRoomManager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORTAL_DIR = path.join(__dirname, 'portal');
@@ -169,6 +170,12 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
       return res.end('Not Found');
     }
 
+    if (rawUrl.startsWith('/pool/api/')) {
+      const host = req.headers.host || `localhost:${port}`;
+      const url = new URL(rawUrl, `http://${host}`);
+      return handlePoolApi(req, res, url);
+    }
+
     if (rawUrl.startsWith('/pool/')) {
       const subPath = rawUrl.slice('/pool/'.length);
       if (serveSafeStatic(POOL_PUBLIC_DIR, subPath || 'index.html', res)) return;
@@ -201,7 +208,39 @@ export function createUnifiedServer(port = Number(process.env.PORT || 3000)) {
       }
     }
 
-    if (rawUrl === '/' || rawUrl === '/index.html') {
+    if (cleanUrl === '/firebase-applet-config.json') {
+      const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        });
+        return fs.createReadStream(cfgPath).pipe(res);
+      }
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ error: 'Firebase config not found' }));
+    }
+
+    if (cleanUrl === '/arena/profileMetrics.js') {
+      if (serveSafeStatic(path.join(__dirname, 'arena'), 'profileMetrics.js', res)) return;
+    }
+
+    if (cleanUrl.startsWith('/portal/')) {
+      const subPath = cleanUrl.slice('/portal/'.length);
+      if (serveSafeStatic(PORTAL_DIR, subPath, res)) return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not Found');
+    }
+
+    if (cleanUrl === '/perfil' || cleanUrl === '/perfil/') {
+      const perfilPath = path.join(PORTAL_DIR, 'perfil.html');
+      if (fs.existsSync(perfilPath)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+        return fs.createReadStream(perfilPath).pipe(res);
+      }
+    }
+
+    if (cleanUrl === '/' || cleanUrl === '/index.html') {
       const indexPath = path.join(PORTAL_DIR, 'index.html');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return fs.createReadStream(indexPath).pipe(res);

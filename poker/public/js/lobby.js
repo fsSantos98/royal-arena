@@ -527,17 +527,29 @@ export class LobbyController {
           <div class="lan-room-item">
             <div class="lan-room-meta">
               <strong>${this._escapeHtml(r.name)} <span class="lan-code-tag">${r.code}</span></strong>
-              <span>${r.tableSize} • Stakes ${r.stakes} • ${r.playerCount}/${r.maxPlayers} jogadores</span>
+              <span>${r.mode === 'TOURNAMENT' ? 'Sit & Go' : `Stakes ${r.stakes}`} • ${r.tableSize} • ${r.playerCount}/${r.maxPlayers} jog.${r.shotClockSec ? ` • ${r.shotClockSec}s` : ''}</span>
             </div>
-            <button type="button" class="btn btn-neon-cyan btn-sm btn-join-room" data-room-id="${r.id}">
-              Entrar
-            </button>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-neon-cyan btn-sm btn-join-room" data-room-id="${r.id}">
+                Entrar
+              </button>
+              <button type="button" class="btn btn-outline btn-sm btn-watch-room" data-room-code="${r.code}" data-room-id="${r.id}">
+                Assistir
+              </button>
+            </div>
           </div>
         `)
         .join('');
 
       list.querySelectorAll('.btn-join-room').forEach((btn) => {
         btn.addEventListener('click', () => this._handleJoinRoom(btn.dataset.roomId));
+      });
+      list.querySelectorAll('.btn-watch-room').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (this.onLanSpectate) {
+            this.onLanSpectate(btn.dataset.roomId, btn.dataset.roomCode);
+          }
+        });
       });
     } catch (err) {
       list.innerHTML = `<div class="empty-cell">Erro: ${err.message}</div>`;
@@ -546,14 +558,17 @@ export class LobbyController {
 
   async _handleCreateRoom() {
     const btn = document.getElementById('btn-create-room');
+    const mode = document.getElementById('lan-mode')?.value || 'CASH';
+    const shotClockSec = Number(document.getElementById('lan-shot-clock')?.value || 0);
     const payload = {
       name: document.getElementById('lan-room-name').value.trim() || 'Arena dos Amigos',
       hostName: document.getElementById('lan-host-name').value.trim() || 'Host',
-      mode: 'CASH',
+      mode,
       stakeId: document.getElementById('lan-stake').value,
       tableSize: document.getElementById('lan-table-size').value,
       buyIn: Number(document.getElementById('lan-host-buyin').value) || 250,
       fillWithAi: Boolean(document.getElementById('lan-fill-ai').checked),
+      shotClockSec,
     };
 
     if (btn) btn.disabled = true;
@@ -561,7 +576,7 @@ export class LobbyController {
       const res = await api.createRoom(payload);
       this.showToast(`Sala ${res.room.code} criada!`, 'success');
       if (this.onLanJoined) {
-        this.onLanJoined(res.room, res.playerId, res.gameState);
+        this.onLanJoined(res.room, res.playerId, res.gameState, { openShare: true });
       }
     } catch (err) {
       this.showToast(err.message, 'error');
@@ -570,12 +585,12 @@ export class LobbyController {
     }
   }
 
-  async _handleJoinRoom(idOrCode) {
+  async _handleJoinRoom(idOrCode, savedPlayerId = '') {
     const playerName = document.getElementById('lan-join-name').value.trim() || 'Jogador';
     const buyIn = Number(document.getElementById('lan-host-buyin').value) || 200;
 
     try {
-      const res = await api.joinRoom(idOrCode, { playerName, buyIn });
+      const res = await api.joinRoom(idOrCode, { playerName, buyIn, playerId: savedPlayerId || undefined });
       this.showToast(`Conectado à sala ${res.room.code}!`, 'success');
       if (this.onLanJoined) {
         this.onLanJoined(res.room, res.playerId, res.gameState);

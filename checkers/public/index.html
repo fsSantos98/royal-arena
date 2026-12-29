@@ -99,12 +99,28 @@
         <!-- Center Board Column -->
         <div class="board-column">
           <!-- LAN Room Banner -->
-          <div id="lan-room-banner" class="hidden glass-panel-neon arena-banner">
+          <div id="lan-room-banner" class="hidden glass-panel-neon arena-banner" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <div>
-              <div class="banner-label">Sala Multiplayer LAN</div>
+              <div class="banner-label" style="display:flex;align-items:center;gap:8px;">
+                <span>Sala com Amigos</span>
+                <span id="lan-banner-series" style="color:var(--royal-gold);font-family:var(--font-mono);">Série 0×0</span>
+                <span id="lan-banner-specs" class="hidden" style="color:var(--neon-cyan);">👁 0</span>
+              </div>
               <div id="lan-banner-status" class="banner-status">Conectado</div>
             </div>
-            <div id="lan-banner-code" class="room-code-big">------</div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button id="btn-lan-share-qr" class="btn btn-gold btn-sm" type="button" title="Compartilhar Link e QR Code da Sala">Convidar / QR</button>
+              <div id="lan-banner-code" class="room-code-big">------</div>
+            </div>
+          </div>
+
+          <!-- LAN Pending Offer Banner (Draw / Takeback) -->
+          <div id="lan-offer-banner" class="hidden glass-panel-neon arena-banner" style="padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-color:rgba(229,184,92,0.55);background:rgba(229,184,92,0.10);">
+            <span id="lan-offer-text" style="font-size:12.5px;font-weight:700;color:#fde68a;">Proposta pendente</span>
+            <div style="display:flex;gap:8px;">
+              <button id="btn-lan-offer-accept" class="btn btn-primary btn-sm" type="button">Aceitar</button>
+              <button id="btn-lan-offer-decline" class="btn btn-ghost btn-sm" type="button">Recusar</button>
+            </div>
           </div>
 
           <!-- Mode Rush Banner (Puzzle Rush / Boss Rush) -->
@@ -156,6 +172,14 @@
               <button id="btn-lan-rematch" class="btn btn-primary btn-sm hidden" type="button">
                 <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
                 Revanche LAN
+              </button>
+              <button id="btn-lan-takeback" class="btn btn-ghost btn-sm hidden" type="button" title="Pedir para voltar o último lance">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+                Voltar
+              </button>
+              <button id="btn-lan-draw" class="btn btn-ghost btn-sm hidden" type="button" title="Propor empate">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12h8"/><circle cx="12" cy="12" r="9"/></svg>
+                Empate
               </button>
               <button id="btn-resign" class="btn btn-danger btn-sm hidden" type="button">
                 <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
@@ -214,6 +238,7 @@
   <div id="modal-root"></div>
   <div id="toast-container" class="toast-container"></div>
 
+  <script type="module" src="/portal/arena-profile-sync.js"></script>
   <script type="module" src="js/app.js"></script>
   <script src="/mobile-nav.js" defer></script>
 </body>

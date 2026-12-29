@@ -15,6 +15,16 @@ import {
   escapeHtml,
 } from './modals.js';
 import { sound } from './sound.js';
+import {
+  resolveBestPlayerName,
+  saveRoomSession,
+  loadRoomSession,
+  clearRoomSession,
+  readRoomParamsFromUrl,
+  openShareRoomModal,
+  mountRoomSocialDock,
+  unmountRoomSocialDock,
+} from '/portal/friends-room-kit.js';
 
 const PIECE_UNICODE = {
   p: '♟',
@@ -77,7 +87,8 @@ class RoyalChessApp {
       onStartPuzzleRush: () => this.startPuzzleRush(),
       onStartBossRush: () => this.startBossRush(),
       onOpenReplay: (gameId) => this.openGameReplay(gameId),
-      onJoinLanRoom: (roomData) => this.enterLanRoom(roomData),
+      onJoinLanRoom: (roomData, opts) => this.enterLanRoom(roomData, opts),
+      onWatchLanRoom: (roomCode) => this.enterLanSpectator(roomCode),
       onProfileUpdated: (profile) => this.updateTopbarProfile(profile),
     });
 
@@ -86,6 +97,7 @@ class RoyalChessApp {
     this._initKeyboardShortcuts();
     this.lobby.refreshProfile();
     this.lobby.setTab('duel');
+    this._handleUrlOrReconnect();
   }
 
   _initControls() {
@@ -107,6 +119,10 @@ class RoyalChessApp {
     document.getElementById('btn-toggle-coach-arena')?.addEventListener('click', () => this.toggleCoachInGame());
     document.getElementById('btn-resign')?.addEventListener('click', () => this.resignCurrentGame());
     document.getElementById('btn-draw-offer')?.addEventListener('click', () => this.offerOrClaimDraw());
+    document.getElementById('btn-lan-takeback')?.addEventListener('click', () => this.requestLanTakeback());
+    document.getElementById('btn-lan-share-qr')?.addEventListener('click', () => this.openLanShareModal());
+    document.getElementById('btn-lan-offer-accept')?.addEventListener('click', () => this.respondLanOffer(true));
+    document.getElementById('btn-lan-offer-decline')?.addEventListener('click', () => this.respondLanOffer(false));
     document.getElementById('btn-reset-opening')?.addEventListener('click', () => {
       if (this.openingSession) {
         this.startOpeningTraining(this.openingSession.opening.id, this.openingSession.color);
@@ -256,8 +272,12 @@ class RoyalChessApp {
 
   async returnToLobby(tab = null) {
     this._cleanupStreams();
+    unmountRoomSocialDock();
     if (this.sessionType === 'LAN' && this.lanSession) {
-      api.leaveRoom(this.lanSession.roomCode, this.lanSession.playerToken).catch(() => {});
+      if (!this.lanSession.isSpectator && this.lanSession.playerToken) {
+        api.leaveRoom(this.lanSession.roomCode, this.lanSession.playerToken).catch(() => {});
+      }
+      clearRoomSession('CHESS');
       this.lanSession = null;
     }
     this.sessionType = null;
@@ -650,7 +670,51 @@ class RoyalChessApp {
     banner.classList.add('hidden');
   }
   // =========================================================================
-  enterLanRoom(roomData) {
+  async _handleUrlOrReconnect() {
+    const params = readRoomParamsFromUrl();
+    if (params.roomCode) {
+      if (params.watch) {
+        this.enterLanSpectator(params.roomCode);
+        return;
+      }
+      const saved = loadRoomSession('CHESS');
+      const token = saved?.roomCode === params.roomCode ? saved.playerToken : null;
+      try {
+        const data = await api.joinRoom(
+          params.roomCode,
+          resolveBestPlayerName(this._arenaNickname || this.lobby.profile?.username || 'Jogador'),
+          token
+        );
+        this.enterLanRoom(data);
+        return;
+      } catch {
+        this.enterLanSpectator(params.roomCode);
+        return;
+      }
+    }
+    if (params.create) {
+      document.querySelectorAll('.nav-tab[data-nav]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.nav === 'lan');
+      });
+      this.lobby.setTab('lan');
+      return;
+    }
+    const saved = loadRoomSession('CHESS');
+    if (saved?.roomCode && saved?.playerToken) {
+      try {
+        const data = await api.joinRoom(
+          saved.roomCode,
+          resolveBestPlayerName(this._arenaNickname || this.lobby.profile?.username || 'Jogador'),
+          saved.playerToken
+        );
+        this.enterLanRoom(data);
+      } catch {
+        clearRoomSession('CHESS');
+      }
+    }
+  }
+
+  enterLanRoom(roomData, { showShareModal = false } = {}) {
     this._cleanupStreams();
     this.gameOverModalShownForId = null;
     this.sessionType = 'LAN';
@@ -659,13 +723,53 @@ class RoyalChessApp {
       roomCode: roomData.roomCode,
       playerToken: roomData.playerToken,
       playerColor: roomData.playerColor,
+      isSpectator: false,
     };
+
+    saveRoomSession('CHESS', {
+      roomCode: roomData.roomCode,
+      playerToken: roomData.playerToken,
+      playerColor: roomData.playerColor,
+    });
 
     this.switchView('arena');
     this.board.setFlipped(roomData.playerColor === 'b');
     this.applyChessState(roomData.state, { playSound: false });
 
     const streamUrl = `/api/rooms/${encodeURIComponent(roomData.roomCode)}/stream?token=${encodeURIComponent(roomData.playerToken)}`;
+    this._attachLanSse(streamUrl, roomData.roomCode, false);
+
+    this._startClockLoop();
+    showToast(`Sala ${roomData.roomCode} conectada!`, 'info');
+    if (showShareModal) {
+      this.openLanShareModal();
+    }
+  }
+
+  enterLanSpectator(roomCode) {
+    const code = String(roomCode || '').trim().toUpperCase();
+    if (!code) return;
+    this._cleanupStreams();
+    this.gameOverModalShownForId = null;
+    this.sessionType = 'LAN';
+    this.replayPly = null;
+    this.lanSession = {
+      roomCode: code,
+      playerToken: null,
+      playerColor: 'w',
+      isSpectator: true,
+    };
+
+    this.switchView('arena');
+    this.board.setFlipped(false);
+
+    const streamUrl = `/api/rooms/${encodeURIComponent(code)}/stream?spectator=1`;
+    this._attachLanSse(streamUrl, code, true);
+    this._startClockLoop();
+    showToast(`Assistindo sala ${code} ao vivo!`, 'info');
+  }
+
+  _attachLanSse(streamUrl, roomCode, isSpectator) {
     this.sse = createSseStream(streamUrl, {
       room_state: (data) => {
         const st = data?.state || data;
@@ -675,6 +779,20 @@ class RoyalChessApp {
         const st = data?.state || data;
         if (st?.fen) this.applyChessState(st, { playSound: true });
       },
+      draw_offer: (data) => {
+        const st = data?.state || data;
+        if (st?.fen) this.applyChessState(st, { playSound: false });
+        if (!isSpectator && data?.byColor && data.byColor !== this.lanSession?.playerColor) {
+          showToast('O oponente propôs empate! Veja o aviso acima do tabuleiro.', 'gold');
+        }
+      },
+      takeback_offer: (data) => {
+        const st = data?.state || data;
+        if (st?.fen) this.applyChessState(st, { playSound: false });
+        if (!isSpectator && data?.byColor && data.byColor !== this.lanSession?.playerColor) {
+          showToast('O oponente pediu para voltar o último lance.', 'info');
+        }
+      },
       gameover: (data) => {
         const st = data?.state || data;
         if (st?.fen) this.applyChessState(st, { playSound: true });
@@ -682,26 +800,79 @@ class RoyalChessApp {
       rematch: (data) => {
         if (data?.state?.fen) {
           this.gameOverModalShownForId = null;
+          if (!isSpectator && data.state.playerColor) {
+            this.lanSession.playerColor = data.state.playerColor;
+            this.board.setFlipped(data.state.playerColor === 'b');
+          }
           this.applyChessState(data.state, { playSound: false });
-          showToast('Revanche iniciada!', 'success');
+          showToast('Revanche iniciada (cores invertidas)!', 'success');
         }
       },
     });
 
-    this._startClockLoop();
-    showToast(`Sala LAN ${roomData.roomCode} conectada!`, 'info');
+    mountRoomSocialDock({
+      roomKey: `CHESS:${roomCode}`,
+      playerName: resolveBestPlayerName(this._arenaNickname || this.lobby.profile?.username || 'Jogador'),
+      isSpectator,
+      roomLabel: `Xadrez · ${roomCode}`,
+      onShareClick: () => this.openLanShareModal(),
+    });
+  }
+
+  openLanShareModal() {
+    if (!this.lanSession?.roomCode) return;
+    openShareRoomModal({
+      game: 'CHESS',
+      gamePath: '/chess/',
+      roomCode: this.lanSession.roomCode,
+      roomName: `Xadrez · ${this.chessState?.clock?.timeControl?.replace(/_/g, ' ') || 'Blitz'}`,
+      subtitle: 'Seu amigo entra direto na partida ou assiste como espectador.',
+    });
   }
 
   async requestLanRematch() {
-    if (!this.lanSession) return;
+    if (!this.lanSession || this.lanSession.isSpectator) return;
     try {
       const res = await api.rematchRoom(this.lanSession.roomCode, this.lanSession.playerToken);
       if (res.accepted && res.state) {
         this.gameOverModalShownForId = null;
+        if (res.state.playerColor) {
+          this.lanSession.playerColor = res.state.playerColor;
+          this.board.setFlipped(res.state.playerColor === 'b');
+        }
         this.applyChessState(res.state, { playSound: false });
         showToast('Revanche aceita!', 'success');
       } else {
         showToast('Pedido de revanche enviado ao oponente.', 'info');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async requestLanTakeback() {
+    if (this.sessionType !== 'LAN' || !this.lanSession || this.lanSession.isSpectator) return;
+    try {
+      const res = await api.requestRoomTakeback(this.lanSession.roomCode, this.lanSession.playerToken);
+      if (res.state) this.applyChessState(res.state, { playSound: false });
+      showToast('Pedido de voltar lance enviado ao oponente.', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async respondLanOffer(accept) {
+    if (this.sessionType !== 'LAN' || !this.lanSession || this.lanSession.isSpectator || !this.chessState) return;
+    const myColor = this.lanSession.playerColor;
+    try {
+      if (this.chessState.drawOfferBy && this.chessState.drawOfferBy !== myColor) {
+        const res = await api.respondRoomDraw(this.lanSession.roomCode, this.lanSession.playerToken, accept);
+        if (res.state) this.applyChessState(res.state, { playSound: false });
+        showToast(accept ? 'Empate aceito!' : 'Empate recusado.', accept ? 'gold' : 'info');
+      } else if (this.chessState.takebackBy && this.chessState.takebackBy !== myColor) {
+        const res = await api.respondRoomTakeback(this.lanSession.roomCode, this.lanSession.playerToken, accept);
+        if (res.state) this.applyChessState(res.state, { playSound: false });
+        showToast(accept ? 'Último lance revertido!' : 'Pedido de voltar lance recusado.', 'info');
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -961,7 +1132,18 @@ class RoyalChessApp {
   }
 
   async offerOrClaimDraw() {
-    if (this.sessionType !== 'GAME' || !this.chessState || this.chessState.status !== 'ACTIVE') return;
+    if (!this.chessState || this.chessState.status !== 'ACTIVE') return;
+    if (this.sessionType === 'LAN' && this.lanSession && !this.lanSession.isSpectator) {
+      try {
+        const res = await api.offerRoomDraw(this.lanSession.roomCode, this.lanSession.playerToken);
+        if (res.state) this.applyChessState(res.state, { playSound: false });
+        showToast('Proposta de empate enviada ao oponente.', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+    if (this.sessionType !== 'GAME') return;
     try {
       const res = await api.drawGame(this.chessState.gameId, 'OFFER');
       showToast(res.reason || (res.accepted ? 'Empate aceito!' : 'Oferta de empate recusada.'), res.accepted ? 'gold' : 'info');
@@ -984,7 +1166,8 @@ class RoyalChessApp {
 
     const isLive = this.replayPly === null;
     const isActive = state.status === 'ACTIVE' || state.status === 'WAITING';
-    const isPlayerTurn = state.turn === state.playerColor || this.sessionType === 'PUZZLE' || this.sessionType === 'PUZZLE_RUSH';
+    const isSpectator = Boolean(this.lanSession?.isSpectator || state.isSpectator);
+    const isPlayerTurn = !isSpectator && (state.turn === state.playerColor || this.sessionType === 'PUZZLE' || this.sessionType === 'PUZZLE_RUSH');
 
     this.board.setInteractive(isLive && isActive && isPlayerTurn && this.sessionType !== 'REPLAY');
     this.board.setState({
@@ -1134,17 +1317,19 @@ class RoyalChessApp {
 
     const isGame = this.sessionType === 'GAME';
     const isLan = this.sessionType === 'LAN';
+    const isLanPlayer = isLan && !this.lanSession?.isSpectator;
     const isOpening = this.sessionType === 'OPENING';
     const isPuzzle = this.sessionType === 'PUZZLE';
     const isPuzzleRush = this.sessionType === 'PUZZLE_RUSH';
 
     show('btn-hint', isGame || isPuzzle || isPuzzleRush);
     show('btn-toggle-coach-arena', isGame);
-    show('btn-resign', isGame || isLan);
-    show('btn-draw-offer', isGame);
+    show('btn-resign', isGame || (isLanPlayer && this.chessState?.status === 'ACTIVE'));
+    show('btn-draw-offer', isGame || (isLanPlayer && this.chessState?.status === 'ACTIVE'));
+    show('btn-lan-takeback', isLanPlayer && this.chessState?.status === 'ACTIVE' && (this.chessState?.history?.length || 0) > 0);
     show('btn-reset-opening', isOpening);
     show('btn-next-puzzle', isPuzzle);
-    show('btn-lan-rematch', isLan && this.chessState?.status !== 'ACTIVE');
+    show('btn-lan-rematch', isLanPlayer && this.chessState?.status !== 'ACTIVE' && this.chessState?.status !== 'WAITING');
 
     const lanBanner = document.getElementById('lan-room-banner');
     if (lanBanner) {
@@ -1152,8 +1337,35 @@ class RoyalChessApp {
       lanBanner.classList.toggle('hidden', !showLan);
       if (showLan) {
         document.getElementById('lan-banner-code').textContent = this.lanSession.roomCode;
-        document.getElementById('lan-banner-status').textContent =
-          this.chessState?.status === 'WAITING' ? 'Aguardando oponente entrar...' : 'Conectado em tempo real (SSE)';
+        const series = this.chessState?.series;
+        const seriesEl = document.getElementById('lan-banner-series');
+        if (seriesEl && series) {
+          seriesEl.textContent = `Série ${series.w || 0}×${series.b || 0}${series.draws ? ` (${series.draws}E)` : ''}`;
+        }
+        const specsEl = document.getElementById('lan-banner-specs');
+        if (specsEl) {
+          const cnt = Number(this.chessState?.spectatorCount || 0);
+          specsEl.classList.toggle('hidden', cnt <= 0);
+          specsEl.textContent = `👁 ${cnt}`;
+        }
+        document.getElementById('lan-banner-status').textContent = this.lanSession.isSpectator
+          ? 'Modo Espectador · Ao Vivo'
+          : this.chessState?.status === 'WAITING'
+          ? 'Aguardando amigo entrar pelo link ou QR...'
+          : 'Conectado em tempo real · Chat ativo';
+      }
+    }
+
+    const offerBanner = document.getElementById('lan-offer-banner');
+    if (offerBanner) {
+      const myColor = this.lanSession?.playerColor;
+      const incomingDraw = isLanPlayer && this.chessState?.status === 'ACTIVE' && this.chessState?.drawOfferBy && this.chessState.drawOfferBy !== myColor;
+      const incomingTakeback = isLanPlayer && this.chessState?.status === 'ACTIVE' && this.chessState?.takebackBy && this.chessState.takebackBy !== myColor;
+      offerBanner.classList.toggle('hidden', !(incomingDraw || incomingTakeback));
+      if (incomingDraw) {
+        document.getElementById('lan-offer-text').textContent = '🤝 Seu amigo propôs empate nesta partida.';
+      } else if (incomingTakeback) {
+        document.getElementById('lan-offer-text').textContent = '↩️ Seu amigo pediu para voltar o último lance.';
       }
     }
   }

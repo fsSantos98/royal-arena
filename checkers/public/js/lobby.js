@@ -4,6 +4,7 @@
 
 import { api } from './api.js';
 import { showToast, confirmAction, escapeHtml } from './modals.js';
+import { resolveBestPlayerName } from '/portal/friends-room-kit.js';
 
 const SVG_ICONS = {
   swords: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/><line x1="5" x2="9" y1="14" y2="18"/><line x1="7" x2="4" y1="17" y2="20"/></svg>`,
@@ -95,6 +96,7 @@ export class LobbyController {
     onStartBossRush,
     onOpenReplay,
     onJoinLanRoom,
+    onWatchLanRoom,
     onProfileUpdated,
   }) {
     this.callbacks = {
@@ -104,6 +106,7 @@ export class LobbyController {
       onStartBossRush,
       onOpenReplay,
       onJoinLanRoom,
+      onWatchLanRoom,
       onProfileUpdated,
     };
     this.currentTab = 'duel';
@@ -866,7 +869,7 @@ export class LobbyController {
       // fallback silent
     }
 
-    const defaultName = this.profile?.username || 'Player';
+    const defaultName = resolveBestPlayerName(this.profile?.username || 'Jogador');
     const isGateway = typeof window !== 'undefined' && window.location.pathname.startsWith('/checkers');
     const urls = (isGateway && Array.isArray(net.gatewayUrls) && net.gatewayUrls.length)
       ? net.gatewayUrls
@@ -876,8 +879,8 @@ export class LobbyController {
       <div class="glass-panel lobby-panel">
         <div class="section-header">
           <div>
-            <h2 class="section-title">${SVG_ICONS.globe} Multiplayer LAN (SSE em Tempo Real)</h2>
-            <p class="section-sub">Crie uma sala e compartilhe o código ou endereço IPv4 com outro jogador na rede local.</p>
+            <h2 class="section-title">${SVG_ICONS.globe} Jogar com Amigos (Link, QR &amp; Espectador)</h2>
+            <p class="section-sub">Crie uma sala, compartilhe o link ou QR Code e jogue com revanche contínua e chat ao vivo.</p>
           </div>
           <button id="btn-refresh-lan" class="btn btn-ghost btn-sm" type="button">${SVG_ICONS.refresh} Atualizar Salas</button>
         </div>
@@ -900,7 +903,7 @@ export class LobbyController {
 
         <div class="cards-grid" style="margin-bottom:18px;">
           <form id="form-lan-create" class="glass-panel" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
-            <h3 style="font-size:15px;font-weight:800;color:var(--neon-cyan);display:flex;align-items:center;gap:6px;">${SVG_ICONS.plus} Criar Nova Sala LAN</h3>
+            <h3 style="font-size:15px;font-weight:800;color:var(--neon-cyan);display:flex;align-items:center;gap:6px;">${SVG_ICONS.plus} Criar Sala com Amigos</h3>
             <input id="lan-host-name" class="input-styled" type="text" value="${escapeHtml(defaultName)}" placeholder="Seu nome" required />
             <div class="form-grid">
               <select id="lan-variant" class="select-styled">
@@ -915,18 +918,21 @@ export class LobbyController {
                 <option value="b">Pretas</option>
               </select>
             </div>
-            <button class="btn btn-primary" type="submit">${SVG_ICONS.plus} Criar Sala</button>
+            <button class="btn btn-primary" type="submit">${SVG_ICONS.plus} Criar Sala &amp; Gerar QR</button>
           </form>
 
           <form id="form-lan-join" class="glass-panel" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
-            <h3 style="font-size:15px;font-weight:800;color:var(--royal-gold);display:flex;align-items:center;gap:6px;">${SVG_ICONS.door} Entrar por Código</h3>
-            <input id="lan-guest-name" class="input-styled" type="text" value="Convidado" placeholder="Seu nome" required />
+            <h3 style="font-size:15px;font-weight:800;color:var(--royal-gold);display:flex;align-items:center;gap:6px;">${SVG_ICONS.door} Entrar ou Assistir por Código</h3>
+            <input id="lan-guest-name" class="input-styled" type="text" value="${escapeHtml(defaultName)}" placeholder="Seu nome" required />
             <input id="lan-room-code" class="input-styled" type="text" placeholder="Ex: DAM-7K" style="text-transform:uppercase;font-family:var(--font-mono);font-weight:800;" required />
-            <button class="btn btn-gold" type="submit" style="margin-top:auto;">${SVG_ICONS.door} Entrar na Sala</button>
+            <div style="display:flex;gap:8px;margin-top:auto;">
+              <button class="btn btn-gold" type="submit" style="flex:1;">${SVG_ICONS.door} Jogar</button>
+              <button id="btn-lan-watch" class="btn btn-ghost" type="button">👁 Assistir</button>
+            </div>
           </form>
         </div>
 
-        <h3 style="font-size:14px;font-weight:800;margin-bottom:10px;">Salas Disponíveis (${rooms.length})</h3>
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:10px;">Salas Ativas (${rooms.length})</h3>
         <div style="display:flex;flex-direction:column;gap:8px;">
           ${
             rooms.length === 0
@@ -947,6 +953,7 @@ export class LobbyController {
                         ? `<button class="btn btn-primary btn-sm" data-quick-join="${escapeHtml(r.code)}" type="button">Entrar</button>`
                         : ''
                     }
+                    <button class="btn btn-ghost btn-sm" data-quick-watch="${escapeHtml(r.code)}" type="button">👁 Assistir</button>
                   </div>
                 </div>`
                   )
@@ -969,7 +976,7 @@ export class LobbyController {
       ev.preventDefault();
       try {
         const res = await api.createRoom({
-          hostName: container.querySelector('#lan-host-name')?.value?.trim() || 'Anfitrião',
+          hostName: container.querySelector('#lan-host-name')?.value?.trim() || defaultName,
           variant: container.querySelector('#lan-variant')?.value || 'BRAZILIAN',
           timeControl: container.querySelector('#lan-time')?.value || '10+5',
           hostColor: container.querySelector('#lan-color')?.value || 'w',
@@ -978,6 +985,7 @@ export class LobbyController {
           room: res.room,
           playerToken: res.playerToken,
           playerColor: res.assignedColor || res.room?.hostColor || 'w',
+          showShareModal: true,
         });
       } catch (err) {
         showToast(err.message, 'error');
@@ -987,7 +995,7 @@ export class LobbyController {
     container.querySelector('#form-lan-join')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const code = container.querySelector('#lan-room-code')?.value?.trim()?.toUpperCase();
-      const guestName = container.querySelector('#lan-guest-name')?.value?.trim() || 'Convidado';
+      const guestName = container.querySelector('#lan-guest-name')?.value?.trim() || defaultName;
       if (!code) return;
       try {
         const res = await api.joinRoom(code, guestName);
@@ -999,6 +1007,15 @@ export class LobbyController {
       } catch (err) {
         showToast(err.message, 'error');
       }
+    });
+
+    container.querySelector('#btn-lan-watch')?.addEventListener('click', () => {
+      const code = container.querySelector('#lan-room-code')?.value?.trim()?.toUpperCase();
+      if (!code) {
+        showToast('Digite o código da sala para assistir.', 'error');
+        return;
+      }
+      this.callbacks.onWatchLanRoom?.(code);
     });
 
     container.querySelectorAll('[data-quick-join]').forEach((btn) => {
@@ -1015,6 +1032,12 @@ export class LobbyController {
         } catch (err) {
           showToast(err.message, 'error');
         }
+      });
+    });
+
+    container.querySelectorAll('[data-quick-watch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onWatchLanRoom?.(btn.dataset.quickWatch);
       });
     });
   }

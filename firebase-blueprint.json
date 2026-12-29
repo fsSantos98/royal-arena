@@ -1,0 +1,354 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Profile",
+      "description": "Perfil público de jogador na Royal Strategy Arena com estatísticas de desempenho por jogo, habilidades dominadas e conquistas (sem PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário autenticado proprietário do perfil."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Identificador público único para link compartilhável (/perfil?u=handle)."
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "description": "Nome exibido no perfil e ranking de amigos."
+        },
+        "avatar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Emoji ou emblema do avatar do jogador."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 36,
+          "description": "Título de estrategista exibido no perfil."
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 220,
+          "description": "Objetivo de estudo ou apresentação curta para amigos."
+        },
+        "favoriteGame": {
+          "type": "string",
+          "enum": ["POKER", "CHESS", "CHECKERS", "LUDO", "POOL"],
+          "description": "Arena favorita do jogador."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Define se o perfil pode ser visualizado via link compartilhado e no diretório de amigos."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Experiência acumulada na arena."
+        },
+        "gamesPlayed": {
+          "type": "number",
+          "description": "Total de partidas/mãos registradas."
+        },
+        "gamesWon": {
+          "type": "number",
+          "description": "Total de vitórias registradas."
+        },
+        "optimalMoves": {
+          "type": "number",
+          "description": "Total de jogadas GTO ótimas e lances brilhantes."
+        },
+        "puzzlesSolved": {
+          "type": "number",
+          "description": "Total de puzzles táticos resolvidos."
+        },
+        "learnedCount": {
+          "type": "number",
+          "description": "Total de conceitos dominados e lições registradas."
+        },
+        "pokerStats": {
+          "type": "object",
+          "description": "Métricas consolidadas de Pôquer GTO."
+        },
+        "chessStats": {
+          "type": "object",
+          "description": "Métricas consolidadas de Xadrez Grandmaster."
+        },
+        "checkersStats": {
+          "type": "object",
+          "description": "Métricas consolidadas de Damas Brasileiras."
+        },
+        "ludoStats": {
+          "type": "object",
+          "description": "Métricas consolidadas de Royal Ludo."
+        },
+        "poolStats": {
+          "type": "object",
+          "description": "Métricas consolidadas de Sinuca 3D."
+        },
+        "masteredSkills": {
+          "type": "array",
+          "description": "Lista limitada (máximo 40) de códigos de habilidades dominadas na trilha de aprendizado."
+        },
+        "achievements": {
+          "type": "array",
+          "description": "Lista limitada (máximo 30) de códigos de conquistas desbloqueadas."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na criação do perfil."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor da última atualização."
+        }
+      },
+      "required": [
+        "uid",
+        "handle",
+        "nickname",
+        "avatar",
+        "title",
+        "bio",
+        "favoriteGame",
+        "isPublic",
+        "xp",
+        "gamesPlayed",
+        "gamesWon",
+        "optimalMoves",
+        "puzzlesSolved",
+        "learnedCount",
+        "pokerStats",
+        "chessStats",
+        "checkersStats",
+        "ludoStats",
+        "poolStats",
+        "masteredSkills",
+        "achievements",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HandleIndex": {
+      "title": "HandleIndex",
+      "description": "Índice público de handle único para resolução direta de links compartilhados (/perfil?u=handle).",
+      "type": "object",
+      "properties": {
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["handle", "uid", "createdAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Dados privados isolados (PII) acessíveis estritamente ao proprietário.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "shareEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "shareEnabled", "createdAt", "updatedAt"]
+    },
+    "LearningEntry": {
+      "title": "LearningEntry",
+      "description": "Registro individual de aprendizado, conceito estudado ou anotação tática do jogador.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "game": {
+          "type": "string",
+          "enum": ["POKER", "CHESS", "CHECKERS", "LUDO", "POOL", "GENERAL"]
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "mastery": {
+          "type": "string",
+          "enum": ["ESTUDANDO", "PRATICANDO", "DOMINADO"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "game", "topic", "note", "mastery", "isPublic", "createdAt", "updatedAt"]
+    },
+    "PerformanceSession": {
+      "title": "PerformanceSession",
+      "description": "Registro cronológico de partida ou sessão de treino de um perfil.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "game": {
+          "type": "string",
+          "enum": ["POKER", "CHESS", "CHECKERS", "LUDO", "POOL"]
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "result": {
+          "type": "string",
+          "enum": ["WIN", "LOSS", "DRAW", "PRACTICE"]
+        },
+        "accuracyPct": {
+          "type": "number"
+        },
+        "xpEarned": {
+          "type": "number"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "game", "mode", "result", "accuracyPct", "xpEarned", "summary", "isPublic", "createdAt"]
+    },
+    "FriendLink": {
+      "title": "FriendLink",
+      "description": "Conexão de amizade salva pelo proprietário do perfil para comparação rápida de desempenho.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendHandle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "friendNickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "friendAvatar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "friendUid", "friendHandle", "friendNickname", "friendAvatar", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Perfis públicos de desempenho e aprendizado (sem PII), compartilháveis entre amigos."
+    },
+    "/handles/{handleId}": {
+      "schema": { "$ref": "#/entities/HandleIndex" },
+      "description": "Mapeamento único de handle para UID para abertura instantânea de links compartilhados."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Coleção isolada de PII (email e preferências privadas) legível/gravável apenas pelo dono."
+    },
+    "/profiles/{profileId}/learnings/{learningId}": {
+      "schema": { "$ref": "#/entities/LearningEntry" },
+      "description": "Diário de aprendizados e conceitos estudados por perfil."
+    },
+    "/profiles/{profileId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PerformanceSession" },
+      "description": "Histórico cronológico de sessões e partidas registradas por perfil."
+    },
+    "/profiles/{profileId}/friends/{friendUid}": {
+      "schema": { "$ref": "#/entities/FriendLink" },
+      "description": "Lista de amigos seguidos pelo perfil para comparação de desempenho."
+    }
+  }
+}

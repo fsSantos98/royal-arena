@@ -499,7 +499,7 @@
 
           <div class="panel-grid">
             <div class="config-block">
-              <h3>Criar Nova Sala LAN</h3>
+              <h3>Criar Nova Sala com Amigos</h3>
               <div class="form-row">
                 <label for="lan-room-name">Nome da Sala</label>
                 <input type="text" id="lan-room-name" class="form-control" value="Arena dos Amigos" maxlength="32" />
@@ -507,6 +507,24 @@
               <div class="form-row">
                 <label for="lan-host-name">Seu Nickname</label>
                 <input type="text" id="lan-host-name" class="form-control" value="Host" maxlength="20" />
+              </div>
+              <div class="form-row-2col">
+                <div class="form-row">
+                  <label for="lan-mode">Formato</label>
+                  <select id="lan-mode" class="form-control">
+                    <option value="CASH" selected>Cash Game</option>
+                    <option value="TOURNAMENT">Torneio Sit &amp; Go</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="lan-shot-clock">Tempo / Jogada</label>
+                  <select id="lan-shot-clock" class="form-control">
+                    <option value="0">Sem limite</option>
+                    <option value="15">15s (Turbo)</option>
+                    <option value="30" selected>30s (Padrão)</option>
+                    <option value="45">45s (Tranquilo)</option>
+                  </select>
+                </div>
               </div>
               <div class="form-row-2col">
                 <div class="form-row">
@@ -534,7 +552,7 @@
                 <span>Preencher assentos vazios com IAs</span>
               </label>
               <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-create-room">
-                Criar Sala &amp; Conectar
+                Criar Sala &amp; Gerar Link/QR
               </button>
             </div>
 
@@ -544,9 +562,10 @@
                 <input type="text" id="lan-join-name" class="form-control" placeholder="Seu Nickname" value="Jogador" maxlength="20" />
                 <input type="text" id="lan-join-code" class="form-control" placeholder="Código (ex: PKR-123)" maxlength="12" />
                 <button type="button" class="btn btn-gold btn-sm" id="btn-join-by-code">Entrar</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-watch-by-code">Assistir</button>
               </div>
               <div class="lan-rooms-list" id="lan-rooms-list">
-                <div class="empty-cell">Carregando salas LAN...</div>
+                <div class="empty-cell">Carregando salas ativas...</div>
               </div>
             </div>
           </div>
@@ -990,6 +1009,7 @@
     <div class="toast-container" id="toast-container"></div>
   </div>
 
+  <script type="module" src="/portal/arena-profile-sync.js"></script>
   <script type="module" src="js/app.js"></script>
   <script src="/mobile-nav.js" defer></script>
 </body>

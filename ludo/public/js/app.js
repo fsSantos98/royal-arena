@@ -33,6 +33,17 @@ import {
 } from '/ludo/engine/ai.js';
 
 import { sound } from './sound.js';
+import {
+  resolveBestPlayerName,
+  saveRoomSession,
+  loadRoomSession,
+  clearRoomSession,
+  readRoomParamsFromUrl,
+  buildRoomLinks,
+  openShareRoomModal,
+  mountRoomSocialDock,
+  unmountRoomSocialDock,
+} from '/portal/friends-room-kit.js';
 
 const STATS_KEY = 'ludo_stats_v1';
 const THEME_KEY = 'ludo_theme_v1';
@@ -508,7 +519,10 @@ function triggerBoardShake() {
 function isLocalHumanTurn() {
   const active = getCurrentPlayer(gameState);
   if (!active || active.type !== 'human') return false;
-  if (lanSession) return active.color === lanSession.color;
+  if (lanSession) {
+    if (lanSession.isSpectator) return false;
+    return active.color === lanSession.color;
+  }
   return true;
 }
 
@@ -684,7 +698,13 @@ function renderHud() {
   const active = getCurrentPlayer(gameState);
   const meta = active ? COLOR_META[active.color] : COLOR_META.red;
   const modeName = MODES[gameState.mode]?.name || 'Clássico';
-  const lanBadge = lanSession ? ` · LAN ${lanSession.code}` : '';
+  const lanBadge = lanSession
+    ? lanSession.isSpectator
+      ? ` · 👁 ${lanSession.code}`
+      : ` · Sala ${lanSession.code}`
+    : '';
+  const arenaQrBtn = document.getElementById('btn-arena-share-qr');
+  if (arenaQrBtn) arenaQrBtn.hidden = !lanSession;
 
   diceDock.className = `dice-dock turn-${active?.color || 'red'}`;
   turnDotEl.style.background = meta.bright;
@@ -1082,9 +1102,9 @@ function openVictoryModal() {
       list.appendChild(row);
     });
     rematchBtn.textContent = lanSession
-      ? (lanSession.isHost ? 'Revanche na Sala LAN' : 'Aguardando Anfitrião')
+      ? (lanSession.isSpectator ? 'Assistindo Sala' : lanSession.isHost ? 'Revanche na Sala' : 'Aguardando Anfitrião')
       : isCupActive ? `Próxima Rodada (${cupState.round + 1}/${cupState.total})` : 'Jogar Novamente';
-    rematchBtn.disabled = Boolean(lanSession && !lanSession.isHost);
+    rematchBtn.disabled = Boolean(lanSession && (!lanSession.isHost || lanSession.isSpectator));
   }
 
   victoryModal.hidden = false;
@@ -1199,33 +1219,120 @@ function backToLobby() {
 }
 
 // =========================================================================
-// Multiplayer LAN (Wi-Fi) SSE
+// Multiplayer Amigos (Wi-Fi / Online) SSE
 // =========================================================================
+function openLudoShareModal() {
+  if (!lanSession?.code) return;
+  openShareRoomModal({
+    game: 'LUDO',
+    gamePath: '/ludo/',
+    roomCode: lanSession.code,
+    roomName: `Ludo · ${MODES[lanSession.mode || config.mode]?.name || 'Clássico'}`,
+    subtitle: 'Seus amigos entram direto na sala ou assistem ao vivo.',
+  });
+}
+
+async function swapLanSeat(targetColor) {
+  if (!lanSession || lanSession.isSpectator || !lanSession.token) return;
+  try {
+    const res = await fetch(`/ludo/api/rooms/${encodeURIComponent(lanSession.code)}/swap-seat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerToken: lanSession.token, color: targetColor }),
+    }).then((r) => r.json());
+    if (!res?.ok) {
+      showToast(res?.error || 'Não foi possível trocar de cor.');
+      return;
+    }
+    lanSession.color = res.color;
+    saveRoomSession('LUDO', {
+      code: lanSession.code,
+      token: lanSession.token,
+      color: lanSession.color,
+      isHost: lanSession.isHost,
+    });
+    renderLanLobby(res.room);
+    showToast(`Você escolheu ${COLOR_META[res.color].name}!`);
+  } catch {
+    showToast('Erro ao trocar assento.');
+  }
+}
+
 function renderLanLobby(room) {
   const box = document.getElementById('lan-room-box');
   box.hidden = false;
+  if (lanSession) lanSession.mode = room.mode;
+  const links = buildRoomLinks('/ludo/', room.code);
   document.getElementById('lan-room-code').textContent = room.code;
-  document.getElementById('lan-share-url').textContent = lanSession?.shareUrl || `${location.origin}/ludo/?room=${room.code}`;
-  document.getElementById('lan-status-text').textContent = room.status === 'playing' ? 'Partida em andamento' : `${room.seats.length}/4 jogadores na sala`;
+  document.getElementById('lan-share-url').textContent = links.joinUrl;
+  const specLabel = room.spectatorCount > 0 ? ` · 👁 ${room.spectatorCount}` : '';
+  document.getElementById('lan-status-text').textContent =
+    room.status === 'playing'
+      ? `Partida em andamento${specLabel}`
+      : `${room.seats.length}/4 jogadores na sala${specLabel}`;
+
+  const teamHint = document.getElementById('lan-team-hint');
+  if (teamHint) {
+    if (room.mode === 'teams' && room.status === 'lobby') {
+      teamHint.textContent = 'Equipes 2×2: clique numa cor livre para formar sua dupla (Solar: Rubi + Ouro · Glacial: Esmeralda + Safira).';
+    } else if (room.status === 'lobby' && lanSession && !lanSession.isSpectator) {
+      teamHint.textContent = 'Clique em uma cor disponível abaixo se quiser trocar de assento.';
+    } else {
+      teamHint.textContent = '';
+    }
+  }
 
   const seatsEl = document.getElementById('lan-seats');
   seatsEl.innerHTML = '';
-  room.seats.forEach((s) => {
-    const meta = COLOR_META[s.color];
-    const tag = document.createElement('span');
-    tag.className = 'lan-seat-tag';
-    tag.innerHTML = `<span class="pc-dot" style="width:9px;height:9px;background:${meta.bright};"></span>${escapeHtml(s.name)}${s.isHost ? ' ★' : ''}`;
-    seatsEl.appendChild(tag);
+  const allColors = ['red', 'green', 'yellow', 'blue'];
+  const seatByColor = new Map(room.seats.map((s) => [s.color, s]));
+
+  allColors.forEach((c) => {
+    const meta = COLOR_META[c];
+    const occ = seatByColor.get(c);
+    const teamTag = room.mode === 'teams'
+      ? (c === 'red' || c === 'yellow' ? ' · ☀ Solar' : ' · ❄ Glacial')
+      : '';
+    const wins = Number(room.seriesWins?.[c] || 0);
+    const winTag = wins > 0 ? ` · ${wins}V` : '';
+
+    if (occ) {
+      const isMe = lanSession && !lanSession.isSpectator && lanSession.color === c;
+      const tag = document.createElement('span');
+      tag.className = 'lan-seat-tag';
+      if (isMe) tag.style.borderColor = meta.bright;
+      tag.innerHTML = `<span class="pc-dot" style="width:9px;height:9px;background:${meta.bright};"></span>${escapeHtml(occ.name)}${occ.isHost ? ' ★' : ''}${teamTag}${winTag}`;
+      seatsEl.appendChild(tag);
+    } else if (room.status === 'lobby' && lanSession && !lanSession.isSpectator) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lan-seat-tag';
+      btn.style.cursor = 'pointer';
+      btn.style.opacity = '0.78';
+      btn.style.borderStyle = 'dashed';
+      btn.innerHTML = `<span class="pc-dot" style="width:9px;height:9px;background:${meta.bright};"></span>Escolher ${meta.name}${teamTag}`;
+      btn.addEventListener('click', () => swapLanSeat(c));
+      seatsEl.appendChild(btn);
+    }
   });
 
   const startBtn = document.getElementById('btn-lan-start');
-  startBtn.hidden = !(lanSession?.isHost && room.status === 'lobby');
+  startBtn.hidden = !(lanSession?.isHost && !lanSession?.isSpectator && room.status === 'lobby');
 }
 
-function connectLanEvents(code) {
+function connectLanEvents(code, isSpectator = false) {
   if (lanSession?.eventSource) lanSession.eventSource.close();
-  const es = new EventSource(`/ludo/api/rooms/${encodeURIComponent(code)}/events`);
+  const q = isSpectator ? '?spectator=1' : '';
+  const es = new EventSource(`/ludo/api/rooms/${encodeURIComponent(code)}/events${q}`);
   lanSession.eventSource = es;
+
+  mountRoomSocialDock({
+    roomKey: `LUDO:${code}`,
+    playerName: resolveBestPlayerName(config.seats[0].name || 'Jogador'),
+    isSpectator,
+    roomLabel: `Ludo · ${code}`,
+    onShareClick: () => openLudoShareModal(),
+  });
 
   es.addEventListener('state', (ev) => {
     try {
@@ -1265,82 +1372,125 @@ function connectLanEvents(code) {
 }
 
 async function createLanRoom() {
-  const hostName = config.seats[0].name || 'Anfitrião';
-  const [netRes, roomRes] = await Promise.all([
-    fetch('/ludo/api/network-info').then((r) => r.json()).catch(() => null),
-    fetch('/ludo/api/rooms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        hostName,
-        mode: config.mode,
-        options: {
-          exitOnOneOrSix: config.exitOnOneOrSix,
-          strictBlockade: config.strictBlockade,
-          twoDice: config.twoDice,
-        },
-      }),
-    }).then((r) => r.json()).catch(() => null),
-  ]);
+  const hostName = resolveBestPlayerName(config.seats[0].name || 'Anfitrião');
+  const roomRes = await fetch('/ludo/api/rooms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      hostName,
+      mode: config.mode,
+      options: {
+        exitOnOneOrSix: config.exitOnOneOrSix,
+        strictBlockade: config.strictBlockade,
+        twoDice: config.twoDice,
+      },
+    }),
+  }).then((r) => r.json()).catch(() => null);
   if (!roomRes?.ok) {
-    showToast('Não foi possível criar a sala LAN.');
+    showToast('Não foi possível criar a sala.');
     return;
   }
-  const baseUrl = netRes?.primaryUrl || `${location.origin}/ludo/`;
-  const shareUrl = `${baseUrl}?room=${roomRes.room.code}`;
+  const links = buildRoomLinks('/ludo/', roomRes.room.code);
   lanSession = {
     code: roomRes.room.code,
     token: roomRes.playerToken,
     color: roomRes.color,
+    mode: roomRes.room.mode,
     isHost: true,
-    shareUrl,
+    isSpectator: false,
+    shareUrl: links.joinUrl,
     eventSource: null,
   };
+  saveRoomSession('LUDO', {
+    code: lanSession.code,
+    token: lanSession.token,
+    color: lanSession.color,
+    isHost: true,
+  });
   renderLanLobby(roomRes.room);
-  connectLanEvents(roomRes.room.code);
+  connectLanEvents(roomRes.room.code, false);
   showToast(`Sala ${roomRes.room.code} criada!`);
+  openLudoShareModal();
 }
 
-async function joinLanRoom(codeInput) {
+async function joinLanRoom(codeInput, savedToken = null) {
   const code = String(codeInput || '').trim().toUpperCase();
   if (!code) {
     showToast('Digite o código da sala (ex.: LUDO-1234).');
-    return;
+    return false;
   }
-  const playerName = config.seats[0].name || 'Convidado';
+  const playerName = resolveBestPlayerName(config.seats[0].name || 'Convidado');
   const res = await fetch(`/ludo/api/rooms/${encodeURIComponent(code)}/join`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ playerName }),
+    body: JSON.stringify({ playerName, ...(savedToken ? { playerToken: savedToken } : {}) }),
   }).then((r) => r.json()).catch(() => null);
   if (!res?.ok) {
-    showToast(res?.error || 'Não foi possível entrar na sala.');
-    return;
+    if (!savedToken) showToast(res?.error || 'Não foi possível entrar na sala.');
+    return false;
   }
+  const links = buildRoomLinks('/ludo/', res.room.code);
+  const mySeat = res.room.seats?.find((s) => s.color === res.color);
   lanSession = {
     code: res.room.code,
     token: res.playerToken,
     color: res.color,
-    isHost: false,
-    shareUrl: `${location.origin}/ludo/?room=${res.room.code}`,
+    mode: res.room.mode,
+    isHost: Boolean(mySeat?.isHost),
+    isSpectator: false,
+    shareUrl: links.joinUrl,
     eventSource: null,
   };
+  saveRoomSession('LUDO', {
+    code: lanSession.code,
+    token: lanSession.token,
+    color: lanSession.color,
+    isHost: lanSession.isHost,
+  });
   renderLanLobby(res.room);
-  connectLanEvents(res.room.code);
+  connectLanEvents(res.room.code, false);
   showToast(`Você entrou como ${COLOR_META[res.color].name}!`);
+  return true;
+}
+
+function watchLanRoom(codeInput) {
+  const code = String(codeInput || '').trim().toUpperCase();
+  if (!code) {
+    showToast('Digite o código da sala para assistir.');
+    return;
+  }
+  const links = buildRoomLinks('/ludo/', code);
+  lanSession = {
+    code,
+    token: null,
+    color: null,
+    mode: 'classic',
+    isHost: false,
+    isSpectator: true,
+    shareUrl: links.joinUrl,
+    eventSource: null,
+  };
+  connectLanEvents(code, true);
+  showToast(`Assistindo sala ${code} ao vivo!`);
 }
 
 function leaveLanRoom() {
+  unmountRoomSocialDock();
   if (!lanSession) return;
-  const { code, token, eventSource } = lanSession;
+  const { code, token, eventSource, isSpectator } = lanSession;
   if (eventSource) eventSource.close();
-  fetch(`/ludo/api/rooms/${encodeURIComponent(code)}/leave`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ playerToken: token }),
-  }).catch(() => {});
+  if (!isSpectator && token) {
+    fetch(`/ludo/api/rooms/${encodeURIComponent(code)}/leave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerToken: token }),
+    }).catch(() => {});
+  }
+  clearRoomSession('LUDO');
   lanSession = null;
   document.getElementById('lan-room-box').hidden = true;
+  const arenaQrBtn = document.getElementById('btn-arena-share-qr');
+  if (arenaQrBtn) arenaQrBtn.hidden = true;
   document.getElementById('lan-status-text').textContent = 'Crie uma sala ou digite o código';
 }
 
@@ -1441,6 +1591,11 @@ document.getElementById('btn-lan-create').addEventListener('click', createLanRoo
 document.getElementById('btn-lan-join').addEventListener('click', () => {
   joinLanRoom(document.getElementById('lan-join-code').value);
 });
+document.getElementById('btn-lan-watch')?.addEventListener('click', () => {
+  watchLanRoom(document.getElementById('lan-join-code').value);
+});
+document.getElementById('btn-lan-qr')?.addEventListener('click', openLudoShareModal);
+document.getElementById('btn-arena-share-qr')?.addEventListener('click', openLudoShareModal);
 document.getElementById('btn-lan-leave').addEventListener('click', leaveLanRoom);
 document.getElementById('btn-lan-copy').addEventListener('click', async () => {
   const url = lanSession?.shareUrl || document.getElementById('lan-share-url').textContent;
@@ -1500,19 +1655,42 @@ fetch('/api/arena/summary')
   .then((r) => r.json())
   .then((res) => {
     const p = res?.profile;
-    if (p?.nickname) {
-      config.seats[0].name = p.nickname.slice(0, 18);
+    const best = resolveBestPlayerName(p?.nickname || '');
+    if (best) {
+      config.seats[0].name = best.slice(0, 18);
       renderSeatsEditor();
     }
     if (p) renderLobbyStats(p);
   })
   .catch(() => {});
 
-// Prefill room code if user opened via ?room=LUDO-XXXX link
-const urlRoom = new URLSearchParams(window.location.search).get('room');
-if (urlRoom) {
-  document.getElementById('lan-join-code').value = urlRoom.toUpperCase();
-}
+// Auto-join / Watch / Create / Reconnect from URL or sessionStorage
+(async function handleLudoUrlOrReconnect() {
+  const params = readRoomParamsFromUrl();
+  if (params.roomCode) {
+    document.getElementById('lan-join-code').value = params.roomCode;
+    if (params.watch) {
+      watchLanRoom(params.roomCode);
+      return;
+    }
+    const saved = loadRoomSession('LUDO');
+    const token = saved?.code === params.roomCode ? saved.token : null;
+    const ok = await joinLanRoom(params.roomCode, token);
+    if (!ok) {
+      watchLanRoom(params.roomCode);
+    }
+    return;
+  }
+  if (params.create) {
+    document.querySelector('.lan-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  const saved = loadRoomSession('LUDO');
+  if (saved?.code && saved?.token) {
+    const ok = await joinLanRoom(saved.code, saved.token);
+    if (!ok) clearRoomSession('LUDO');
+  }
+})();
 
 // Boot
 applyTheme(config.theme);

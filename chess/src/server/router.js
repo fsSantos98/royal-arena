@@ -14,6 +14,7 @@ import {
 import {
   getNetworkInfo, listRooms, createRoom, joinRoom, attachRoomStream,
   makeRoomMove, resignRoom, requestRematch, leaveRoom,
+  offerRoomDraw, respondRoomDraw, requestRoomTakeback, respondRoomTakeback,
 } from './roomManager.js';
 import { getPersonalities } from './aiBridge.js';
 
@@ -218,12 +219,33 @@ export async function handleApiRequest(req, res, url, port = 3001) {
     match = pathname.match(/^\/api\/rooms\/([^/]+)\/stream$/);
     if (match && method === 'GET') {
       const token = url.searchParams.get('token');
-      return attachRoomStream(decodeURIComponent(match[1]), token, res);
+      const spectator = url.searchParams.get('spectator') === '1';
+      return attachRoomStream(decodeURIComponent(match[1]), token, res, { spectator });
     }
     match = pathname.match(/^\/api\/rooms\/([^/]+)\/move$/);
     if (match && method === 'POST') {
       const body = await readBody(req);
       return sendOk(res, makeRoomMove(decodeURIComponent(match[1]), body));
+    }
+    match = pathname.match(/^\/api\/rooms\/([^/]+)\/draw-offer$/);
+    if (match && method === 'POST') {
+      const body = await readBody(req);
+      return sendOk(res, offerRoomDraw(decodeURIComponent(match[1]), body));
+    }
+    match = pathname.match(/^\/api\/rooms\/([^/]+)\/draw-respond$/);
+    if (match && method === 'POST') {
+      const body = await readBody(req);
+      return sendOk(res, respondRoomDraw(decodeURIComponent(match[1]), body));
+    }
+    match = pathname.match(/^\/api\/rooms\/([^/]+)\/takeback-request$/);
+    if (match && method === 'POST') {
+      const body = await readBody(req);
+      return sendOk(res, requestRoomTakeback(decodeURIComponent(match[1]), body));
+    }
+    match = pathname.match(/^\/api\/rooms\/([^/]+)\/takeback-respond$/);
+    if (match && method === 'POST') {
+      const body = await readBody(req);
+      return sendOk(res, respondRoomTakeback(decodeURIComponent(match[1]), body));
     }
     match = pathname.match(/^\/api\/rooms\/([^/]+)\/resign$/);
     if (match && method === 'POST') {

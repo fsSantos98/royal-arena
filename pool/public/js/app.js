@@ -17,6 +17,16 @@ import {
 import { chooseAiShot } from '/pool/engine/ai.js';
 import { poolAudio } from './audio.js';
 import { PoolScene3D } from './scene3d.js';
+import {
+  clearRoomSession,
+  loadRoomSession,
+  mountRoomSocialDock,
+  openShareRoomModal,
+  readRoomParamsFromUrl,
+  resolveBestPlayerName,
+  saveRoomSession,
+  unmountRoomSocialDock,
+} from '/portal/friends-room-kit.js';
 
 const CAMERA_ORDER = ['aim', 'overhead', 'cinematic', 'orbit'];
 const CAMERA_LABELS = {
@@ -69,6 +79,14 @@ const els = {
   setupOverlay: document.getElementById('setup-overlay'),
   vsField: document.getElementById('vs-field'),
   diffField: document.getElementById('diff-field'),
+  onlineField: document.getElementById('online-field'),
+  onlinePlayerName: document.getElementById('online-player-name'),
+  onlineJoinCode: document.getElementById('online-join-code'),
+  onlineStatusNote: document.getElementById('online-status-note'),
+  btnJoinOnline: document.getElementById('btn-join-online'),
+  btnWatchOnline: document.getElementById('btn-watch-online'),
+  btnRoomInvite: document.getElementById('btn-room-invite'),
+  roomBadgeCode: document.getElementById('room-badge-code'),
   btnStart: document.getElementById('btn-start'),
 
   victoryOverlay: document.getElementById('victory-overlay'),
@@ -86,6 +104,7 @@ const setupConfig = {
   mode: 'eight',
   vs: 'ai',
   difficulty: 'casual',
+  bestOf: 3,
 };
 
 let scene3d = null;
@@ -113,6 +132,69 @@ let pointerStartY = 0;
 let dragMoved = false;
 let bihCandidate = { x: -0.635, z: 0, valid: true };
 
+// Real-time online room state
+const online = {
+  active: false,
+  code: null,
+  token: null,
+  playerIndex: -1, // 0, 1, or -1 (spectator)
+  spectator: false,
+  room: null,
+  es: null,
+  pendingServerState: null,
+  lastAimSentAt: 0,
+  lastShotId: 0,
+};
+
+function isLocalPlayersTurn() {
+  if (!gameActive) return false;
+  if (online.active) {
+    if (online.spectator || online.room?.status !== 'playing') return false;
+    return state.turn === online.playerIndex;
+  }
+  return !state.players[state.turn]?.isBot;
+}
+
+function sendAimPreviewThrottled() {
+  if (!online.active || !isLocalPlayersTurn() || state.phase !== 'aim') return;
+  const now = performance.now();
+  if (now - online.lastAimSentAt < 110) return;
+  online.lastAimSentAt = now;
+  fetch(`/pool/api/rooms/${encodeURIComponent(online.code)}/aim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: online.token,
+      angle: aimAngle,
+      power: power01,
+      spinX,
+      spinY,
+    }),
+  }).catch(() => {});
+}
+
+function disconnectOnlineRoom(clearSaved = false) {
+  if (online.es) {
+    try {
+      online.es.close();
+    } catch {
+      // ignore
+    }
+    online.es = null;
+  }
+  online.active = false;
+  online.code = null;
+  online.token = null;
+  online.playerIndex = -1;
+  online.spectator = false;
+  online.room = null;
+  online.pendingServerState = null;
+  online.lastShotId = 0;
+  els.btnRoomInvite?.classList.add('hidden');
+  unmountRoomSocialDock();
+  if (clearSaved) clearRoomSession('pool');
+}
+
 const keys = {};
 
 function showToast(text, duration = 2600) {
@@ -134,7 +216,14 @@ function groupLabel(group, mode, remCount) {
 
 function renderHud() {
   const modeInfo = POOL_MODES[state.mode] || POOL_MODES.eight;
-  els.hudModeLabel.textContent = modeInfo.name;
+  if (online.active && online.room) {
+    const s = online.room.series;
+    const seriesTxt = online.room.bestOf > 1 ? ` · Série ${s.p0}×${s.p1} (Md${online.room.bestOf})` : '';
+    const specTxt = online.spectator ? ' · Espectador' : '';
+    els.hudModeLabel.textContent = `${modeInfo.name}${seriesTxt}${specTxt}`;
+  } else {
+    els.hudModeLabel.textContent = modeInfo.name;
+  }
   els.p0Name.textContent = state.players[0].name;
   els.p1Name.textContent = state.players[1].name;
 
@@ -160,17 +249,19 @@ function renderHud() {
 
   els.p0Slot.classList.toggle('active', state.turn === 0);
   els.p1Slot.classList.toggle('active', state.turn === 1);
-  if (state.phase === 'rolling') {
+  if (online.active && online.room?.status === 'waiting') {
+    els.turnMsg.textContent = `Sala ${online.code} · Aguardando amigo...`;
+  } else if (state.phase === 'rolling') {
     els.turnMsg.textContent = 'Bolas em movimento…';
   } else if (state.phase === 'ball_in_hand') {
     els.turnMsg.textContent = `Bola na mão · ${state.players[state.turn].name}`;
   } else if (state.isBreakShot) {
-    els.turnMsg.textContent = 'Saída da partida';
+    els.turnMsg.textContent = `Saída · ${state.players[state.turn].name}`;
   } else {
     els.turnMsg.textContent = `Vez de ${state.players[state.turn].name}`;
   }
 
-  const humanCanShoot = gameActive && state.phase === 'aim' && !state.players[state.turn].isBot;
+  const humanCanShoot = isLocalPlayersTurn() && state.phase === 'aim';
   els.btnStrike.disabled = !humanCanShoot;
   els.powerSlider.disabled = !humanCanShoot;
 }
@@ -197,6 +288,7 @@ function updateSpinUi() {
 }
 
 function beginMatch(cfg = setupConfig) {
+  disconnectOnlineRoom(true);
   clearTimeout(aiTimer);
   aiTimer = null;
   state = createMatchState({
@@ -229,9 +321,268 @@ function beginMatch(cfg = setupConfig) {
   showToast(state.lastMessage, 2600);
 }
 
-function fireShot(angleRad, shotPower01, sX = 0, sY = 0) {
+function showVictoryFromState() {
+  if (state.winner === null || state.winner === undefined) return;
+  const winnerName = state.players[state.winner]?.name || 'Jogador';
+  if (online.active && online.room) {
+    const s = online.room.series;
+    const seriesDone = s.p0 >= s.target || s.p1 >= s.target;
+    els.victoryTitle.textContent = seriesDone
+      ? `${winnerName} venceu a série (${s.p0}×${s.p1})!`
+      : `${winnerName} venceu o Frame #${s.frame}!`;
+    els.victoryReason.textContent = `${state.winReason || state.lastMessage} · Placar da série: ${state.players[0].name} ${s.p0} × ${s.p1} ${state.players[1].name}`;
+    els.btnRematch.textContent = online.spectator
+      ? 'Aguardando jogadores...'
+      : seriesDone
+        ? 'Nova Série com Amigo'
+        : 'Próximo Frame';
+    els.btnRematch.disabled = online.spectator;
+  } else {
+    els.victoryTitle.textContent = `${winnerName} venceu!`;
+    els.victoryReason.textContent = state.winReason || state.lastMessage;
+    els.btnRematch.textContent = 'Revanche';
+    els.btnRematch.disabled = false;
+  }
+  const myIdx = online.active && online.playerIndex >= 0 ? online.playerIndex : 0;
+  els.vPotted.textContent = String(state.players[myIdx]?.potted || 0);
+  els.vStreak.textContent = String(state.bestRun);
+  els.vShots.textContent = String(state.shotNumber);
+  els.vFouls.textContent = String(state.fouls);
+  els.victoryOverlay.classList.remove('hidden');
+
+  if (!online.spectator) {
+    reportArenaEvent(state.winner === myIdx);
+  }
+}
+
+function applyAuthoritativeRoomState(room, { announce = false } = {}) {
+  if (!room || !room.state) return;
+  online.room = room;
+  state = structuredClone(room.state);
+  gameActive = true;
+
+  if (scene3d) {
+    scene3d.clearPocketAnimations();
+    scene3d.cameraMode = preferredCamera;
+    scene3d.syncBalls(state.balls, 0.016);
+  }
+
+  els.setupOverlay.classList.add('hidden');
+  els.scoreStrip.classList.remove('hidden');
+  els.dockWrapper.classList.toggle('hidden', online.spectator);
+  els.btnRoomInvite?.classList.remove('hidden');
+  if (els.roomBadgeCode) els.roomBadgeCode.textContent = `Sala ${online.code} · QR`;
+
+  if (room.status === 'finished' || state.phase === 'gameover') {
+    showVictoryFromState();
+  } else {
+    els.victoryOverlay.classList.add('hidden');
+  }
+
+  if (state.phase === 'ball_in_hand' && isLocalPlayersTurn()) {
+    const cue = state.balls.find((b) => b.id === 0);
+    bihCandidate = {
+      x: cue ? cue.x : -0.635,
+      z: cue ? cue.z : 0,
+      valid: cue ? isValidBallPlacement(state, cue.x, cue.z) : true,
+    };
+  }
+
+  renderHud();
+  if (announce && state.lastMessage) {
+    showToast(state.lastMessage, 2600);
+  }
+}
+
+function connectOnlineRoomStream({ code, token, playerIndex, spectator, initialRoom, playerName }) {
+  disconnectOnlineRoom(false);
+  online.active = true;
+  online.code = code;
+  online.token = token || null;
+  online.playerIndex = spectator ? -1 : playerIndex;
+  online.spectator = Boolean(spectator);
+
+  if (!spectator && token) {
+    saveRoomSession('pool', { code, token, playerIndex, playerName });
+  }
+
+  const nextUrl = new URL(window.location.href);
+  nextUrl.searchParams.set('sala', code);
+  if (spectator) nextUrl.searchParams.set('watch', '1');
+  else nextUrl.searchParams.delete('watch');
+  window.history.replaceState({}, '', nextUrl.toString());
+
+  if (initialRoom) {
+    applyAuthoritativeRoomState(initialRoom, { announce: true });
+  }
+
+  mountRoomSocialDock({
+    roomKey: `pool:${code.toLowerCase()}`,
+    gameTitle: 'Royal Sinuca 3D',
+    gamePath: '/pool/',
+    roomCode: code,
+    playerName,
+    isSpectator: spectator,
+  });
+
+  const esUrl = `/pool/api/rooms/${encodeURIComponent(code)}/events?token=${encodeURIComponent(token || '')}&spectator=${spectator ? '1' : '0'}`;
+  const es = new EventSource(esUrl);
+  online.es = es;
+
+  es.addEventListener('state', (e) => {
+    try {
+      const payload = JSON.parse(e.data);
+      if (!payload?.room) return;
+      if (state.phase === 'rolling') {
+        online.pendingServerState = payload.room;
+        return;
+      }
+      applyAuthoritativeRoomState(payload.room, { announce: true });
+    } catch {
+      // ignore
+    }
+  });
+
+  es.addEventListener('presence', (e) => {
+    try {
+      const payload = JSON.parse(e.data);
+      if (payload?.room) {
+        online.room = payload.room;
+        renderHud();
+      }
+    } catch {
+      // ignore
+    }
+  });
+
+  es.addEventListener('aim', (e) => {
+    try {
+      const payload = JSON.parse(e.data);
+      if (!payload?.aim) return;
+      if (!online.spectator && payload.playerIndex === online.playerIndex) return;
+      if (state.phase !== 'rolling') {
+        aimAngle = Number(payload.aim.angle) || 0;
+        power01 = Number(payload.aim.power) || 0.65;
+      }
+    } catch {
+      // ignore
+    }
+  });
+
+  es.addEventListener('shot', (e) => {
+    try {
+      const payload = JSON.parse(e.data);
+      if (!payload?.shot || !payload?.room) return;
+      if (payload.shot.shotId <= online.lastShotId) return;
+      online.lastShotId = payload.shot.shotId;
+      online.pendingServerState = payload.room;
+
+      // Replay exact deterministic shot on local 3D canvas
+      state.balls = payload.shot.startBalls.map((b) => ({ ...b }));
+      if (scene3d) scene3d.syncBalls(state.balls, 0.016);
+      aimAngle = payload.shot.angle;
+      fireShotLocal(payload.shot.angle, payload.shot.power, payload.shot.spinX, payload.shot.spinY);
+    } catch {
+      // ignore
+    }
+  });
+}
+
+async function createOnlinePoolRoom() {
+  const playerName = (els.onlinePlayerName?.value || '').trim() || (await resolveBestPlayerName('Jogador 1'));
+  if (els.onlineStatusNote) els.onlineStatusNote.textContent = 'Criando sala de Sinuca 3D...';
+  try {
+    const res = await fetch('/pool/api/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostName: playerName,
+        mode: setupConfig.mode === 'nine' ? 'nine' : 'eight',
+        bestOf: setupConfig.bestOf,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Falha ao criar sala.');
+    connectOnlineRoomStream({
+      code: data.code,
+      token: data.token,
+      playerIndex: data.playerIndex,
+      spectator: false,
+      initialRoom: data.room,
+      playerName,
+    });
+    openShareRoomModal({
+      gameTitle: 'Royal Sinuca 3D',
+      gamePath: '/pool/',
+      roomCode: data.code,
+      subtitle: 'Envie o link ou QR Code para seu amigo entrar na mesa ao vivo.',
+    });
+  } catch (err) {
+    if (els.onlineStatusNote) els.onlineStatusNote.textContent = String(err.message || err);
+  }
+}
+
+async function joinOnlinePoolRoom(codeInput, { spectator = false, savedToken = '' } = {}) {
+  const code = String(codeInput || els.onlineJoinCode?.value || '').trim().toUpperCase();
+  if (!code) {
+    if (els.onlineStatusNote) els.onlineStatusNote.textContent = 'Informe o código da sala (ex: POOL-1234).';
+    return;
+  }
+  const playerName = (els.onlinePlayerName?.value || '').trim() || (await resolveBestPlayerName('Jogador 2'));
+  if (spectator) {
+    connectOnlineRoomStream({
+      code,
+      token: '',
+      playerIndex: -1,
+      spectator: true,
+      initialRoom: null,
+      playerName,
+    });
+    showToast(`Assistindo sala ${code} ao vivo!`, 2400);
+    return;
+  }
+
+  if (els.onlineStatusNote) els.onlineStatusNote.textContent = `Conectando à sala ${code}...`;
+  try {
+    const res = await fetch(`/pool/api/rooms/${encodeURIComponent(code)}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerName, token: savedToken }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      if (res.status === 409) {
+        // Room full -> offer spectator seamlessly
+        connectOnlineRoomStream({
+          code,
+          token: '',
+          playerIndex: -1,
+          spectator: true,
+          initialRoom: null,
+          playerName,
+        });
+        showToast('Sala lotada — conectado como Espectador ao vivo!', 3000);
+        return;
+      }
+      throw new Error(data.error || 'Não foi possível entrar na sala.');
+    }
+    connectOnlineRoomStream({
+      code: data.code,
+      token: data.token,
+      playerIndex: data.playerIndex,
+      spectator: false,
+      initialRoom: data.room,
+      playerName,
+    });
+  } catch (err) {
+    if (els.onlineStatusNote) els.onlineStatusNote.textContent = String(err.message || err);
+    showToast(String(err.message || 'Erro ao conectar à sala.'), 2800);
+  }
+}
+
+function fireShotLocal(angleRad, shotPower01, sX = 0, sY = 0) {
   const cue = state.balls.find((b) => b.id === 0 && !b.pocketed);
-  if (!cue || state.phase !== 'aim') return;
+  if (!cue) return;
 
   poolAudio.unlock();
   applyCueStrike(cue, angleRad, shotPower01, sX, sY);
@@ -247,6 +598,41 @@ function fireShot(angleRad, shotPower01, sX = 0, sY = 0) {
   state.phase = 'rolling';
   els.spinPopover.classList.add('hidden');
   renderHud();
+}
+
+function fireShot(angleRad, shotPower01, sX = 0, sY = 0) {
+  const cue = state.balls.find((b) => b.id === 0 && !b.pocketed);
+  if (!cue || state.phase !== 'aim') return;
+
+  if (online.active) {
+    if (!isLocalPlayersTurn()) return;
+    els.btnStrike.disabled = true;
+    fetch(`/pool/api/rooms/${encodeURIComponent(online.code)}/shot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: online.token,
+        angle: angleRad,
+        power: shotPower01,
+        spinX: sX,
+        spinY: sY,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok) {
+          showToast(data.error || 'Erro ao tacar.', 2400);
+          renderHud();
+        }
+      })
+      .catch(() => {
+        showToast('Falha de rede ao enviar tacada.', 2400);
+        renderHud();
+      });
+    return;
+  }
+
+  fireShotLocal(angleRad, shotPower01, sX, sY);
 }
 
 function reportArenaEvent(won) {
@@ -266,6 +652,22 @@ function reportArenaEvent(won) {
 }
 
 function handleShotFinished() {
+  if (online.active) {
+    shotSummary = null;
+    spinX = 0;
+    spinY = 0;
+    updateSpinUi();
+    if (online.pendingServerState) {
+      const nextRoom = online.pendingServerState;
+      online.pendingServerState = null;
+      applyAuthoritativeRoomState(nextRoom, { announce: true });
+    } else {
+      state.phase = 'aim';
+      renderHud();
+    }
+    return;
+  }
+
   const result = resolveShot(state, shotSummary || { firstHitId: null, pocketedIds: [], railHits: 0 });
   shotSummary = null;
   spinX = 0;
@@ -284,15 +686,7 @@ function handleShotFinished() {
   renderHud();
 
   if (result.gameOver) {
-    const p0Won = state.winner === 0;
-    els.victoryTitle.textContent = `${state.players[state.winner].name} venceu!`;
-    els.victoryReason.textContent = state.winReason || state.lastMessage;
-    els.vPotted.textContent = String(state.players[0].potted);
-    els.vStreak.textContent = String(state.bestRun);
-    els.vShots.textContent = String(state.shotNumber);
-    els.vFouls.textContent = String(state.fouls);
-    els.victoryOverlay.classList.remove('hidden');
-    reportArenaEvent(p0Won);
+    showVictoryFromState();
     return;
   }
 
@@ -340,6 +734,15 @@ function scheduleAiIfNeeded() {
   }, profile.thinkMs);
 }
 
+function syncSetupVisibility() {
+  const isPractice = setupConfig.mode === 'practice';
+  const isOnline = !isPractice && setupConfig.vs === 'online';
+  els.vsField.classList.toggle('hidden', isPractice);
+  els.diffField.classList.toggle('hidden', isPractice || setupConfig.vs !== 'ai');
+  els.onlineField?.classList.toggle('hidden', !isOnline);
+  els.btnStart.textContent = isOnline ? 'Criar Sala Online com Amigos' : 'Jogar Agora';
+}
+
 function bindUi() {
   // Seleção no overlay inicial
   document.querySelectorAll('#mode-selector .seg-btn').forEach((btn) => {
@@ -347,9 +750,7 @@ function bindUi() {
       document.querySelectorAll('#mode-selector .seg-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       setupConfig.mode = btn.dataset.mode;
-      const isPractice = setupConfig.mode === 'practice';
-      els.vsField.classList.toggle('hidden', isPractice);
-      els.diffField.classList.toggle('hidden', isPractice || setupConfig.vs !== 'ai');
+      syncSetupVisibility();
     });
   });
 
@@ -358,7 +759,7 @@ function bindUi() {
       document.querySelectorAll('#vs-selector .seg-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       setupConfig.vs = btn.dataset.vs;
-      els.diffField.classList.toggle('hidden', setupConfig.mode === 'practice' || setupConfig.vs !== 'ai');
+      syncSetupVisibility();
     });
   });
 
@@ -370,13 +771,63 @@ function bindUi() {
     });
   });
 
+  document.querySelectorAll('#series-selector .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#series-selector .seg-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      setupConfig.bestOf = Number(btn.dataset.bestof) || 3;
+    });
+  });
+
+  els.btnJoinOnline?.addEventListener('click', () => {
+    poolAudio.unlock();
+    joinOnlinePoolRoom(els.onlineJoinCode?.value, { spectator: false });
+  });
+
+  els.btnWatchOnline?.addEventListener('click', () => {
+    poolAudio.unlock();
+    joinOnlinePoolRoom(els.onlineJoinCode?.value, { spectator: true });
+  });
+
+  els.btnRoomInvite?.addEventListener('click', () => {
+    if (!online.code) return;
+    openShareRoomModal({
+      gameTitle: 'Royal Sinuca 3D',
+      gamePath: '/pool/',
+      roomCode: online.code,
+    });
+  });
+
   els.btnStart.addEventListener('click', () => {
     poolAudio.unlock();
+    if (setupConfig.mode !== 'practice' && setupConfig.vs === 'online') {
+      createOnlinePoolRoom();
+      return;
+    }
     beginMatch(setupConfig);
   });
 
-  els.btnRematch.addEventListener('click', () => beginMatch(setupConfig));
+  els.btnRematch.addEventListener('click', async () => {
+    if (online.active) {
+      if (online.spectator) return;
+      els.btnRematch.disabled = true;
+      els.btnRematch.textContent = 'Aguardando amigo...';
+      try {
+        await fetch(`/pool/api/rooms/${encodeURIComponent(online.code)}/rematch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: online.token }),
+        });
+      } catch {
+        els.btnRematch.disabled = false;
+      }
+      return;
+    }
+    beginMatch(setupConfig);
+  });
+
   els.btnChangeMode.addEventListener('click', () => {
+    disconnectOnlineRoom(true);
     els.victoryOverlay.classList.add('hidden');
     els.setupOverlay.classList.remove('hidden');
     els.scoreStrip.classList.add('hidden');
@@ -386,6 +837,7 @@ function bindUi() {
   });
 
   els.btnMenu.addEventListener('click', () => {
+    disconnectOnlineRoom(true);
     clearTimeout(aiTimer);
     els.setupOverlay.classList.remove('hidden');
     els.spinPopover.classList.add('hidden');
@@ -468,9 +920,10 @@ function bindUi() {
   // Força & Tacar
   els.powerSlider.addEventListener('input', () => {
     updatePowerUi(Number(els.powerSlider.value) / 100);
+    sendAimPreviewThrottled();
   });
   els.btnStrike.addEventListener('click', () => {
-    if (!gameActive || state.phase !== 'aim' || state.players[state.turn].isBot) return;
+    if (!isLocalPlayersTurn() || state.phase !== 'aim') return;
     fireShot(aimAngle, power01, spinX, spinY);
   });
 
@@ -488,7 +941,7 @@ function bindUi() {
   dom.addEventListener('pointermove', (e) => {
     if (!gameActive) return;
 
-    if (state.phase === 'ball_in_hand' && !state.players[state.turn].isBot) {
+    if (state.phase === 'ball_in_hand' && isLocalPlayersTurn()) {
       const hit = scene3d.raycastTable(e.clientX, e.clientY);
       if (hit) {
         bihCandidate = {
@@ -510,18 +963,28 @@ function bindUi() {
     if (preferredCamera === 'orbit') {
       scene3d.orbitYaw += dx * 0.0065;
       scene3d.orbitPitch = Math.max(0.18, Math.min(1.25, scene3d.orbitPitch + dy * 0.005));
-    } else if (state.phase === 'aim' && !state.players[state.turn].isBot) {
+    } else if (state.phase === 'aim' && isLocalPlayersTurn()) {
       const sens = e.shiftKey ? 0.0018 : 0.0046;
       aimAngle += dx * sens;
+      sendAimPreviewThrottled();
     }
   });
 
   dom.addEventListener('pointerup', (e) => {
-    if (gameActive && state.phase === 'ball_in_hand' && !state.players[state.turn].isBot && !dragMoved) {
+    if (gameActive && state.phase === 'ball_in_hand' && isLocalPlayersTurn() && !dragMoved) {
       const hit = scene3d.raycastTable(e.clientX, e.clientY);
-      if (hit && placeCueBall(state, hit.x, hit.z)) {
-        showToast('Bola branca posicionada — mire e taque!', 1600);
-        renderHud();
+      if (hit && isValidBallPlacement(state, hit.x, hit.z)) {
+        if (online.active) {
+          fetch(`/pool/api/rooms/${encodeURIComponent(online.code)}/ball-in-hand`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: online.token, x: hit.x, z: hit.z }),
+          }).catch(() => {});
+        } else {
+          placeCueBall(state, hit.x, hit.z);
+          showToast('Bola branca posicionada — mire e taque!', 1600);
+          renderHud();
+        }
       } else {
         showToast('Posição inválida! Escolha uma área livre da mesa.', 1600);
       }
@@ -537,11 +1000,12 @@ function bindUi() {
 
   // Teclado
   window.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
     keys[e.code] = true;
     if (e.code === 'KeyC') cycleCamera();
     else if (e.code === 'KeyH') toggleHud();
     else if (e.code === 'Escape') els.spinPopover.classList.add('hidden');
-    else if (e.code === 'Space' && gameActive && state.phase === 'aim' && !state.players[state.turn].isBot) {
+    else if (e.code === 'Space' && isLocalPlayersTurn() && state.phase === 'aim') {
       e.preventDefault();
       if (!spaceCharging) {
         spaceCharging = true;
@@ -554,7 +1018,7 @@ function bindUi() {
     keys[e.code] = false;
     if (e.code === 'Space' && spaceCharging) {
       spaceCharging = false;
-      if (gameActive && state.phase === 'aim' && !state.players[state.turn].isBot) {
+      if (isLocalPlayersTurn() && state.phase === 'aim') {
         fireShot(aimAngle, power01, spinX, spinY);
       }
     }
@@ -588,12 +1052,14 @@ function tick() {
   elapsed += dt;
 
   // Ajuste de mira/força pelo teclado
-  if (gameActive && state.phase === 'aim' && !state.players[state.turn].isBot) {
+  if (isLocalPlayersTurn() && state.phase === 'aim') {
     const fine = keys.ShiftLeft || keys.ShiftRight ? 0.35 : 1.0;
-    if (keys.ArrowLeft || keys.KeyA) aimAngle -= 1.25 * fine * dt;
-    if (keys.ArrowRight || keys.KeyD) aimAngle += 1.25 * fine * dt;
-    if (keys.ArrowUp || keys.KeyW) updatePowerUi(power01 + 0.55 * dt);
-    if (keys.ArrowDown || keys.KeyS) updatePowerUi(power01 - 0.55 * dt);
+    let movedAim = false;
+    if (keys.ArrowLeft || keys.KeyA) { aimAngle -= 1.25 * fine * dt; movedAim = true; }
+    if (keys.ArrowRight || keys.KeyD) { aimAngle += 1.25 * fine * dt; movedAim = true; }
+    if (keys.ArrowUp || keys.KeyW) { updatePowerUi(power01 + 0.55 * dt); movedAim = true; }
+    if (keys.ArrowDown || keys.KeyS) { updatePowerUi(power01 - 0.55 * dt); movedAim = true; }
+    if (movedAim) sendAimPreviewThrottled();
 
     if (spaceCharging) {
       let next = power01 + spaceChargeDir * 0.92 * dt;
@@ -644,10 +1110,11 @@ function tick() {
   scene3d.syncBalls(state.balls, dt);
 
   const showCueAndGuide = gameActive && state.phase === 'aim' && cueBall && !cueBall.pocketed;
-  const chargeVisual = spaceCharging || !state.players[state.turn].isBot ? (power01 - 0.1) * 0.85 : power01 * 0.5;
+  const localTurn = isLocalPlayersTurn();
+  const chargeVisual = spaceCharging || localTurn ? (power01 - 0.1) * 0.85 : power01 * 0.45;
   scene3d.updateCue(cueBall, aimAngle, showCueAndGuide ? Math.max(0, chargeVisual) : 0, showCueAndGuide, dt);
 
-  if (showCueAndGuide && !state.players[state.turn].isBot) {
+  if (showCueAndGuide && localTurn) {
     const pred = predictShot(state.balls, aimAngle, 0);
     const legal = getLegalTargetIds(state);
     scene3d.updateAimGuide(pred, legal, true);
@@ -656,7 +1123,7 @@ function tick() {
   }
 
   scene3d.updateBallInHandRing(
-    gameActive && state.phase === 'ball_in_hand' && !state.players[state.turn].isBot,
+    gameActive && state.phase === 'ball_in_hand' && localTurn,
     bihCandidate.x,
     bihCandidate.z,
     bihCandidate.valid
@@ -669,7 +1136,7 @@ function tick() {
   else frameId = requestAnimationFrame(tick);
 }
 
-function init() {
+async function init() {
   try {
     scene3d = new PoolScene3D(els.mount);
     scene3d.cameraMode = 'title';
@@ -679,6 +1146,28 @@ function init() {
     updateSpinUi();
     window.__POOL_READY__ = true;
     tick();
+
+    const defaultName = await resolveBestPlayerName('Jogador 1');
+    if (els.onlinePlayerName && !els.onlinePlayerName.value) {
+      els.onlinePlayerName.value = defaultName;
+    }
+
+    // Auto-join from URL (?sala=POOL-XXXX / &watch=1 / ?create=1) or auto-reconnect session
+    const urlParams = readRoomParamsFromUrl();
+    const saved = loadRoomSession('pool');
+    if (urlParams.code) {
+      const savedMatches = saved && saved.code === urlParams.code && !urlParams.watch;
+      joinOnlinePoolRoom(urlParams.code, {
+        spectator: urlParams.watch,
+        savedToken: savedMatches ? saved.token : '',
+      });
+    } else if (urlParams.create) {
+      setupConfig.vs = 'online';
+      document.querySelectorAll('#vs-selector .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.vs === 'online'));
+      syncSetupVisibility();
+    } else if (saved?.code && saved?.token) {
+      joinOnlinePoolRoom(saved.code, { spectator: false, savedToken: saved.token });
+    }
   } catch (err) {
     els.mount.innerHTML = `<div style="display:flex;height:100%;align-items:center;justify-content:center;color:#f6f3ec;padding:24px;text-align:center;">Não foi possível iniciar o WebGL 3D neste dispositivo (${String(err?.message || err)}).</div>`;
   }

@@ -3,6 +3,16 @@ import { sound } from './sound.js';
 import { LobbyController, formatMoney } from './lobby.js';
 import { TableRenderer } from './table.js';
 import { ModalsController } from './modals.js';
+import {
+  clearRoomSession,
+  loadRoomSession,
+  mountRoomSocialDock,
+  openShareRoomModal,
+  readRoomParamsFromUrl,
+  resolveBestPlayerName,
+  saveRoomSession,
+  unmountRoomSocialDock,
+} from '/portal/friends-room-kit.js';
 
 class PokerApp {
   constructor() {
@@ -13,9 +23,10 @@ class PokerApp {
     this.isBusy = false;
     this._lastArenaHandReported = 0;
     this._confettiAnimId = null;
+    this._shotClockInterval = null;
 
     // LAN Multiplayer state
-    this.lanSession = null; // { room, playerId, eventSource }
+    this.lanSession = null; // { room, playerId, spectator, eventSource }
 
     // Arena Preferences
     this.feltTheme = localStorage.getItem('royal_gto_felt') || 'emerald';
@@ -32,7 +43,8 @@ class PokerApp {
     this.lobby = new LobbyController({
       onGameStarted: (gameState, wallet) => this.enterTable(gameState, wallet),
       onResumeSession: (gameState) => this.enterTable(gameState),
-      onLanJoined: (room, playerId, gameState) => this.enterLanTable(room, playerId, gameState),
+      onLanJoined: (room, playerId, gameState, opts) => this.enterLanTable(room, playerId, gameState, opts),
+      onLanSpectate: (roomId, roomCode) => this.enterLanSpectator(roomId, roomCode),
       onOpenHistory: () => this.modals.openHistoryModal(),
       onOpenRanges: () => this.modals.openRangesModal(),
       showToast: (msg, type) => this.showToast(msg, type),
@@ -46,6 +58,53 @@ class PokerApp {
 
   async _bootstrap() {
     await this.lobby.loadWallet();
+    const defaultName = await resolveBestPlayerName('Estrategista');
+    const hostInput = document.getElementById('lan-host-name');
+    const joinInput = document.getElementById('lan-join-name');
+    if (hostInput && (!hostInput.value || hostInput.value === 'Host')) hostInput.value = defaultName;
+    if (joinInput && (!joinInput.value || joinInput.value === 'Jogador')) joinInput.value = defaultName;
+
+    document.getElementById('btn-watch-by-code')?.addEventListener('click', () => {
+      const code = (document.getElementById('lan-join-code')?.value || '').trim().toUpperCase();
+      if (!code) return this.showToast('Informe o código da sala para assistir.', 'error');
+      this.enterLanSpectator(code, code);
+    });
+
+    document.getElementById('lan-room-badge')?.addEventListener('click', () => {
+      if (!this.lanSession?.room?.code) return;
+      openShareRoomModal({
+        gameTitle: 'Royal Poker GTO',
+        gamePath: '/poker/',
+        roomCode: this.lanSession.room.code,
+      });
+    });
+
+    const urlParams = readRoomParamsFromUrl();
+    const saved = loadRoomSession('poker');
+    if (urlParams.code) {
+      if (urlParams.watch) {
+        this.enterLanSpectator(urlParams.code, urlParams.code);
+        return;
+      }
+      const savedMatches = saved && saved.code === urlParams.code;
+      await this.lobby._handleJoinRoom(urlParams.code, savedMatches ? saved.playerId : '');
+      if (this.lanSession) return;
+    } else if (urlParams.create) {
+      this.showLobby();
+      document.querySelector('[data-tab="lan"]')?.click();
+      return;
+    } else if (saved?.code && saved?.playerId) {
+      try {
+        const res = await api.joinRoom(saved.code, { playerId: saved.playerId });
+        if (res?.room && res?.gameState) {
+          this.enterLanTable(res.room, res.playerId, res.gameState);
+          return;
+        }
+      } catch {
+        clearRoomSession('poker');
+      }
+    }
+
     try {
       const res = await api.getGameState();
       if (res.gameState) {
@@ -332,7 +391,80 @@ class PokerApp {
     this._updateState(gameState);
   }
 
-  enterLanTable(room, playerId, gameState) {
+  _updateLanBadgeLabel() {
+    if (!this.lanSession) return;
+    const code = this.lanSession.room?.code || 'SALA';
+    const specTxt = this.lanSession.spectator ? ' · Espectador' : '';
+    const deadline = this.gameState?.turnDeadlineAt;
+    let clockTxt = '';
+    if (deadline && ['PREFLOP', 'FLOP', 'TURN', 'RIVER'].includes(this.gameState?.phase)) {
+      const secs = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      clockTxt = ` · ⏱ ${secs}s`;
+    }
+    const lbl = document.getElementById('lan-room-label');
+    if (lbl) lbl.textContent = `Sala ${code}${specTxt}${clockTxt} · QR`;
+  }
+
+  enterLanSpectator(roomIdOrCode, roomCodeLabel = '') {
+    this._clearAiTimer();
+    this._closeLanStream();
+    this.coachVisible = false;
+
+    const es = new EventSource(`${API_PREFIX}/api/rooms/${encodeURIComponent(roomIdOrCode)}/events?spectator=1`);
+    this.lanSession = {
+      room: { id: roomIdOrCode, code: roomCodeLabel || roomIdOrCode },
+      playerId: '__spectator__',
+      spectator: true,
+      eventSource: es,
+    };
+
+    es.addEventListener('room_update', (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data.room && this.lanSession) {
+          this.lanSession.room = data.room;
+          this._updateLanBadgeLabel();
+        }
+      } catch {
+        // ignore
+      }
+    });
+    es.addEventListener('state', (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data.gameState) {
+          this._updateState(data.gameState);
+          this._updateLanBadgeLabel();
+        }
+      } catch {
+        // ignore
+      }
+    });
+
+    document.getElementById('lobby-view').hidden = true;
+    document.getElementById('table-view').hidden = false;
+    document.getElementById('table-top-info').hidden = false;
+    document.getElementById('lan-room-badge').hidden = false;
+    document.getElementById('btn-speed').hidden = true;
+    document.getElementById('btn-coach-toggle').hidden = true;
+    document.getElementById('btn-rit-toggle').hidden = true;
+    document.getElementById('btn-cashout').hidden = false;
+    this._updateLanBadgeLabel();
+    this._startShotClockTicker();
+
+    const code = roomCodeLabel || roomIdOrCode;
+    mountRoomSocialDock({
+      roomKey: `poker:${String(code).toLowerCase()}`,
+      gameTitle: 'Royal Poker GTO',
+      gamePath: '/poker/',
+      roomCode: code,
+      playerName: document.getElementById('lan-join-name')?.value || 'Espectador',
+      isSpectator: true,
+    });
+    this.showToast(`Assistindo mesa ${code} ao vivo!`, 'info');
+  }
+
+  enterLanTable(room, playerId, gameState, { openShare = false } = {}) {
     this._clearAiTimer();
     this._closeLanStream();
 
@@ -345,6 +477,7 @@ class PokerApp {
         const data = JSON.parse(evt.data);
         if (data.gameState) {
           this._updateState(data.gameState);
+          this._updateLanBadgeLabel();
         }
       } catch {
         // Ignore parse error
@@ -355,6 +488,7 @@ class PokerApp {
         const data = JSON.parse(evt.data);
         if (data.room && this.lanSession) {
           this.lanSession.room = data.room;
+          this._updateLanBadgeLabel();
         }
       } catch {
         // Ignore parse error
@@ -364,13 +498,24 @@ class PokerApp {
       // EventSource automatically retries
     };
 
-    this.lanSession = { room, playerId, eventSource: es };
+    this.lanSession = { room, playerId, spectator: false, eventSource: es };
+    saveRoomSession('poker', { code: room.code, roomId: room.id, playerId });
+
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('sala', room.code);
+    nextUrl.searchParams.delete('watch');
+    window.history.replaceState({}, '', nextUrl.toString());
 
     document.getElementById('lobby-view').hidden = true;
     document.getElementById('table-view').hidden = false;
     document.getElementById('table-top-info').hidden = false;
-    document.getElementById('lan-room-badge').hidden = false;
-    document.getElementById('lan-room-label').textContent = `LAN: ${room.code}`;
+    const badge = document.getElementById('lan-room-badge');
+    badge.hidden = false;
+    badge.style.cursor = 'pointer';
+    badge.title = 'Clique para copiar link direto ou QR Code';
+    this._updateLanBadgeLabel();
+    this._startShotClockTicker();
+
     document.getElementById('btn-speed').hidden = true;
     const focusBtnLan = document.getElementById('btn-focus-mode');
     if (focusBtnLan) focusBtnLan.hidden = false;
@@ -378,15 +523,44 @@ class PokerApp {
     document.getElementById('btn-rit-toggle').hidden = true;
     document.getElementById('btn-cashout').hidden = false;
 
+    const mySeat = gameState?.players?.find((p) => p.id === playerId);
+    mountRoomSocialDock({
+      roomKey: `poker:${String(room.code).toLowerCase()}`,
+      gameTitle: 'Royal Poker GTO',
+      gamePath: '/poker/',
+      roomCode: room.code,
+      playerName: mySeat?.name || document.getElementById('lan-host-name')?.value || 'Jogador',
+      isSpectator: false,
+    });
+
+    if (openShare) {
+      openShareRoomModal({
+        gameTitle: 'Royal Poker GTO',
+        gamePath: '/poker/',
+        roomCode: room.code,
+        subtitle: 'Compartilhe este link ou QR Code para seus amigos sentarem na mesa.',
+      });
+    }
+
     this.tableRenderer.resetHandTracking();
     this._updateState(gameState);
   }
 
+  _startShotClockTicker() {
+    if (this._shotClockInterval) clearInterval(this._shotClockInterval);
+    this._shotClockInterval = setInterval(() => this._updateLanBadgeLabel(), 1000);
+  }
+
   _closeLanStream() {
+    if (this._shotClockInterval) {
+      clearInterval(this._shotClockInterval);
+      this._shotClockInterval = null;
+    }
     if (this.lanSession?.eventSource) {
       this.lanSession.eventSource.close();
     }
     this.lanSession = null;
+    unmountRoomSocialDock();
   }
 
   _renderCurrentTable() {
@@ -603,7 +777,9 @@ class PokerApp {
     }
 
     try {
-      const res = await api.rebuy(amount);
+      const res = this.lanSession
+        ? await api.roomRebuy(this.lanSession.room.id, this.lanSession.playerId, amount)
+        : await api.rebuy(amount);
       document.getElementById('rebuy-modal').hidden = true;
       if (res.wallet) this.lobby.renderWallet(res.wallet);
       if (res.gameState) this._updateState(res.gameState);
@@ -617,7 +793,12 @@ class PokerApp {
     this._clearAiTimer();
     try {
       if (this.lanSession) {
-        await api.leaveRoom(this.lanSession.room.id, this.lanSession.playerId);
+        const wasSpec = this.lanSession.spectator;
+        const { room, playerId } = this.lanSession;
+        clearRoomSession('poker');
+        if (!wasSpec) {
+          await api.leaveRoom(room.id, playerId).catch(() => {});
+        }
         this.showLobby();
         return;
       }

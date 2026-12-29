@@ -18,6 +18,7 @@ import {
   applyMove,
 } from '../engine/rules.js';
 import { chooseAiMove } from '../engine/ai.js';
+import { defaultSocialHub } from '../../../arena/socialHub.js';
 
 function sendJson(res, status, payload) {
   res.writeHead(status, {
@@ -75,6 +76,8 @@ export class LudoLanManager {
       status: room.status, // 'lobby' | 'playing' | 'finished'
       mode: room.mode,
       options: room.options,
+      seriesWins: { ...(room.seriesWins || {}) },
+      spectators: room.spectators ? room.spectators.size : 0,
       seats: room.seats.map((s) => ({
         color: s.color,
         name: s.name,
@@ -87,6 +90,30 @@ export class LudoLanManager {
       lastEvent: room.lastEvent,
       updatedAt: room.updatedAt,
     };
+  }
+
+  _recordFinishIfNeeded(room, event) {
+    if (!event?.gameOver || !room.state) return;
+    room.status = 'finished';
+    const winnerColor = room.state.winner;
+    const winnerPlayer = room.state.players.find((p) => p.color === winnerColor);
+    if (winnerPlayer) {
+      room.seriesWins[winnerPlayer.name] = (room.seriesWins[winnerPlayer.name] || 0) + 1;
+    }
+    const humans = room.seats.filter((s) => s.type === 'human' && s.token);
+    if (humans.length >= 2 && winnerPlayer) {
+      const winnerHuman = humans.find((h) => h.color === winnerColor);
+      const otherHuman = humans.find((h) => h.color !== winnerColor);
+      if (winnerHuman && otherHuman) {
+        defaultSocialHub.recordRivalryMatch({
+          playerA: winnerHuman.name,
+          playerB: otherHuman.name,
+          winner: winnerHuman.name,
+          game: 'LUDO',
+          scoreText: MODES[room.mode]?.name || 'Ludo',
+        });
+      }
+    }
   }
 
   _broadcast(room, eventName = 'state') {
@@ -171,19 +198,36 @@ export class LudoLanManager {
       seats: [
         { color: 'red', name: cleanName, type: 'human', difficulty: 'strategist', token: hostToken, isHost: true },
       ],
+      seriesWins: {},
       state: null,
       lastEvent: null,
       clients: new Set(),
+      spectators: new Set(),
       botTimer: null,
+      createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     this.rooms.set(code, room);
     return { room: this._sanitizeRoom(room), playerToken: hostToken, color: 'red' };
   }
 
-  joinRoom(code, { playerName = 'Convidado' } = {}) {
+  joinRoom(code, { playerName = 'Convidado', playerToken: existingToken = '' } = {}) {
     const room = this.rooms.get(String(code || '').toUpperCase().trim());
     if (!room) return { ok: false, error: 'Sala não encontrada.' };
+
+    if (existingToken) {
+      const existingSeat = room.seats.find((s) => s.token === existingToken);
+      if (existingSeat) {
+        return {
+          ok: true,
+          reconnected: true,
+          room: this._sanitizeRoom(room),
+          playerToken: existingToken,
+          color: existingSeat.color,
+        };
+      }
+    }
+
     if (room.status !== 'lobby') return { ok: false, error: 'Esta partida já começou.' };
     if (room.seats.length >= 4) return { ok: false, error: 'A sala já está cheia (4 jogadores).' };
 
@@ -202,6 +246,27 @@ export class LudoLanManager {
     });
     this._broadcast(room);
     return { ok: true, room: this._sanitizeRoom(room), playerToken, color: nextColor };
+  }
+
+  swapSeat(code, playerToken, targetColor) {
+    const room = this.rooms.get(String(code || '').toUpperCase().trim());
+    if (!room) return { ok: false, error: 'Sala não encontrada.' };
+    if (room.status !== 'lobby') return { ok: false, error: 'Troca de cor/dupla só no lobby antes de iniciar.' };
+    if (!COLORS.includes(targetColor)) return { ok: false, error: 'Cor inválida.' };
+    const seat = room.seats.find((s) => s.token === playerToken);
+    if (!seat) return { ok: false, error: 'Jogador não autorizado.' };
+    if (seat.color === targetColor) return { ok: true, color: seat.color, room: this._sanitizeRoom(room) };
+
+    const occupant = room.seats.find((s) => s.color === targetColor);
+    if (occupant) {
+      const prev = seat.color;
+      seat.color = targetColor;
+      occupant.color = prev;
+    } else {
+      seat.color = targetColor;
+    }
+    this._broadcast(room);
+    return { ok: true, color: seat.color, room: this._sanitizeRoom(room) };
   }
 
   startRoom(code, playerToken, { fillWithBots = true } = {}) {
@@ -316,7 +381,7 @@ export class LudoLanManager {
     try {
       const { event } = applyMove(room.state, tokenId);
       room.lastEvent = { kind: 'move', ...event };
-      if (event.gameOver) room.status = 'finished';
+      if (event.gameOver) this._recordFinishIfNeeded(room, event);
       this._broadcast(room);
       this._scheduleBotTurn(room);
       return { ok: true, event, room: this._sanitizeRoom(room) };
@@ -325,7 +390,7 @@ export class LudoLanManager {
     }
   }
 
-  attachSse(code, req, res) {
+  attachSse(code, req, res, { spectator = false } = {}) {
     const room = this.rooms.get(String(code || '').toUpperCase().trim());
     if (!room) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -338,23 +403,34 @@ export class LudoLanManager {
       Connection: 'keep-alive',
     });
     room.clients.add(res);
-    res.write(`event: state\ndata: ${JSON.stringify(this._sanitizeRoom(room))}\n\n`);
+    if (spectator) {
+      room.spectators.add(res);
+      this._broadcast(room);
+    } else {
+      res.write(`event: state\ndata: ${JSON.stringify(this._sanitizeRoom(room))}\n\n`);
+    }
     const heartbeat = setInterval(() => {
       try {
         res.write(': ping\n\n');
       } catch {
         clearInterval(heartbeat);
         room.clients.delete(res);
+        room.spectators.delete(res);
       }
     }, 20000);
+    if (typeof heartbeat.unref === 'function') heartbeat.unref();
     req.on('close', () => {
       clearInterval(heartbeat);
       room.clients.delete(res);
+      if (room.spectators.delete(res)) {
+        this._broadcast(room);
+      }
     });
   }
 
   leaveRoom(code, playerToken) {
-    const room = this.rooms.get(String(code || '').toUpperCase().trim());
+    const cleanCode = String(code || '').toUpperCase().trim();
+    const room = this.rooms.get(cleanCode);
     if (!room) return { ok: true };
     const seat = room.seats.find((s) => s.token === playerToken);
     if (seat) {
@@ -363,6 +439,15 @@ export class LudoLanManager {
       if (room.state) {
         const sp = room.state.players.find((p) => p.color === seat.color);
         if (sp) sp.type = 'bot';
+      }
+      const remainingHumans = room.seats.some((s) => Boolean(s.token));
+      if (!remainingHumans) {
+        if (room.botTimer) {
+          clearTimeout(room.botTimer);
+          room.botTimer = null;
+        }
+        this.rooms.delete(cleanCode);
+        return { ok: true, closed: true };
       }
       this._broadcast(room);
       this._scheduleBotTurn(room);
@@ -373,11 +458,31 @@ export class LudoLanManager {
 
 export const defaultLudoLanManager = new LudoLanManager();
 
+defaultSocialHub.registerRoomProvider('LUDO', () =>
+  Array.from(defaultLudoLanManager.rooms.values()).map((room) => ({
+    code: room.code,
+    name: `${room.seats[0]?.name || 'Sala'} · Ludo`,
+    mode: MODES[room.mode]?.name || 'Clássico',
+    status: room.status === 'lobby' ? 'WAITING' : 'IN_PROGRESS',
+    players: room.seats.filter((s) => s.type === 'human' && s.token).length,
+    maxPlayers: 4,
+    spectators: room.spectators ? room.spectators.size : 0,
+    joinPath: `/ludo/?sala=${encodeURIComponent(room.code)}`,
+    watchPath: `/ludo/?sala=${encodeURIComponent(room.code)}&watch=1`,
+    createdAt: room.createdAt || room.updatedAt,
+  }))
+);
+
 export async function handleLudoApi(req, res, url, port = 3000, manager = defaultLudoLanManager) {
   const pathname = url.pathname; // ex.: /ludo/api/rooms
 
   if (req.method === 'GET' && pathname === '/ludo/api/network-info') {
     return sendJson(res, 200, { ok: true, ...getNetworkInfo(port) });
+  }
+
+  if (req.method === 'GET' && pathname === '/ludo/api/rooms') {
+    const roomsList = Array.from(manager.rooms.values()).map((r) => manager._sanitizeRoom(r));
+    return sendJson(res, 200, { ok: true, rooms: roomsList });
   }
 
   if (req.method === 'POST' && pathname === '/ludo/api/rooms') {
@@ -390,6 +495,13 @@ export async function handleLudoApi(req, res, url, port = 3000, manager = defaul
   if (req.method === 'POST' && joinMatch) {
     const body = await readJson(req);
     const result = manager.joinRoom(decodeURIComponent(joinMatch[1]), body);
+    return sendJson(res, result.ok ? 200 : 400, result);
+  }
+
+  const swapMatch = pathname.match(/^\/ludo\/api\/rooms\/([^/]+)\/swap-seat$/);
+  if (req.method === 'POST' && swapMatch) {
+    const body = await readJson(req);
+    const result = manager.swapSeat(decodeURIComponent(swapMatch[1]), body.playerToken, body.color);
     return sendJson(res, result.ok ? 200 : 400, result);
   }
 
@@ -430,7 +542,8 @@ export async function handleLudoApi(req, res, url, port = 3000, manager = defaul
 
   const eventsMatch = pathname.match(/^\/ludo\/api\/rooms\/([^/]+)\/events$/);
   if (req.method === 'GET' && eventsMatch) {
-    return manager.attachSse(decodeURIComponent(eventsMatch[1]), req, res);
+    const spectator = url.searchParams.get('spectator') === '1';
+    return manager.attachSse(decodeURIComponent(eventsMatch[1]), req, res, { spectator });
   }
 
   const leaveMatch = pathname.match(/^\/ludo\/api\/rooms\/([^/]+)\/leave$/);

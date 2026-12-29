@@ -1,0 +1,429 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHandle(h) {
+      return h is string && h.size() >= 3 && h.size() <= 24 && h.matches('^[a-z0-9_]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidGame(g) {
+      return g in ['POKER', 'CHESS', 'CHECKERS', 'LUDO', 'POOL'];
+    }
+
+    function isValidLearningGame(g) {
+      return g in ['POKER', 'CHESS', 'CHECKERS', 'LUDO', 'POOL', 'GENERAL'];
+    }
+
+    function isValidMastery(m) {
+      return m in ['ESTUDANDO', 'PRATICANDO', 'DOMINADO'];
+    }
+
+    function isValidSessionResult(r) {
+      return r in ['WIN', 'LOSS', 'DRAW', 'PRACTICE'];
+    }
+
+    function isValidBoundedStringList(arr, maxItems, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidPokerStats(m) {
+      return m is map
+        && m.keys().hasAll(['hands', 'wins', 'optimal', 'mistakes', 'blunders', 'bossRushBest'])
+        && m.keys().hasOnly(['hands', 'wins', 'optimal', 'mistakes', 'blunders', 'bossRushBest'])
+        && isNonNegNumber(m.hands, 1000000)
+        && isNonNegNumber(m.wins, 1000000)
+        && isNonNegNumber(m.optimal, 1000000)
+        && isNonNegNumber(m.mistakes, 1000000)
+        && isNonNegNumber(m.blunders, 1000000)
+        && isNonNegNumber(m.bossRushBest, 10);
+    }
+
+    function isValidChessStats(m) {
+      return m is map
+        && m.keys().hasAll(['matches', 'wins', 'brilliants', 'puzzleRushBest', 'bossRushBest'])
+        && m.keys().hasOnly(['matches', 'wins', 'brilliants', 'puzzleRushBest', 'bossRushBest'])
+        && isNonNegNumber(m.matches, 1000000)
+        && isNonNegNumber(m.wins, 1000000)
+        && isNonNegNumber(m.brilliants, 1000000)
+        && isNonNegNumber(m.puzzleRushBest, 500)
+        && isNonNegNumber(m.bossRushBest, 10);
+    }
+
+    function isValidCheckersStats(m) {
+      return m is map
+        && m.keys().hasAll(['matches', 'wins', 'brilliants', 'bossRushBest'])
+        && m.keys().hasOnly(['matches', 'wins', 'brilliants', 'bossRushBest'])
+        && isNonNegNumber(m.matches, 1000000)
+        && isNonNegNumber(m.wins, 1000000)
+        && isNonNegNumber(m.brilliants, 1000000)
+        && isNonNegNumber(m.bossRushBest, 10);
+    }
+
+    function isValidLudoStats(m) {
+      return m is map
+        && m.keys().hasAll(['matches', 'wins', 'captures', 'cupsWon'])
+        && m.keys().hasOnly(['matches', 'wins', 'captures', 'cupsWon'])
+        && isNonNegNumber(m.matches, 1000000)
+        && isNonNegNumber(m.wins, 1000000)
+        && isNonNegNumber(m.captures, 1000000)
+        && isNonNegNumber(m.cupsWon, 100000);
+    }
+
+    function isValidPoolStats(m) {
+      return m is map
+        && m.keys().hasAll(['matches', 'wins', 'potted', 'bestRun'])
+        && m.keys().hasOnly(['matches', 'wins', 'potted', 'bestRun'])
+        && isNonNegNumber(m.matches, 1000000)
+        && isNonNegNumber(m.wins, 1000000)
+        && isNonNegNumber(m.potted, 1000000)
+        && isNonNegNumber(m.bestRun, 100);
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidProfile(data, profileId) {
+      return data.keys().hasAll([
+          'uid', 'handle', 'nickname', 'avatar', 'title', 'bio', 'favoriteGame',
+          'isPublic', 'xp', 'gamesPlayed', 'gamesWon', 'optimalMoves',
+          'puzzlesSolved', 'learnedCount', 'pokerStats', 'chessStats',
+          'checkersStats', 'ludoStats', 'poolStats', 'masteredSkills',
+          'achievements', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'handle', 'nickname', 'avatar', 'title', 'bio', 'favoriteGame',
+          'isPublic', 'xp', 'gamesPlayed', 'gamesWon', 'optimalMoves',
+          'puzzlesSolved', 'learnedCount', 'pokerStats', 'chessStats',
+          'checkersStats', 'ludoStats', 'poolStats', 'masteredSkills',
+          'achievements', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == profileId
+        && isValidHandle(data.handle)
+        && isValidString(data.nickname, 2, 32)
+        && isValidString(data.avatar, 1, 12)
+        && isValidString(data.title, 2, 36)
+        && isValidString(data.bio, 0, 220)
+        && isValidGame(data.favoriteGame)
+        && data.isPublic is bool
+        && isNonNegNumber(data.xp, 10000000)
+        && isNonNegNumber(data.gamesPlayed, 1000000)
+        && isNonNegNumber(data.gamesWon, 1000000)
+        && isNonNegNumber(data.optimalMoves, 1000000)
+        && isNonNegNumber(data.puzzlesSolved, 1000000)
+        && isNonNegNumber(data.learnedCount, 10000)
+        && isValidPokerStats(data.pokerStats)
+        && isValidChessStats(data.chessStats)
+        && isValidCheckersStats(data.checkersStats)
+        && isValidLudoStats(data.ludoStats)
+        && isValidPoolStats(data.poolStats)
+        && isValidBoundedStringList(data.masteredSkills, 40, 48)
+        && isValidBoundedStringList(data.achievements, 30, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHandleDoc(data, handleId) {
+      return data.keys().hasAll(['handle', 'uid', 'createdAt'])
+        && data.keys().hasOnly(['handle', 'uid', 'createdAt'])
+        && isValidHandle(data.handle)
+        && data.handle == handleId
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidPrivateUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'shareEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'shareEnabled', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidString(data.email, 3, 160)
+        && data.shareEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearning(data, profileId) {
+      return data.keys().hasAll(['uid', 'game', 'topic', 'note', 'mastery', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'game', 'topic', 'note', 'mastery', 'isPublic', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == profileId
+        && isValidLearningGame(data.game)
+        && isValidString(data.topic, 2, 80)
+        && isValidString(data.note, 2, 400)
+        && isValidMastery(data.mastery)
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data, profileId) {
+      return data.keys().hasAll(['uid', 'game', 'mode', 'result', 'accuracyPct', 'xpEarned', 'summary', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'game', 'mode', 'result', 'accuracyPct', 'xpEarned', 'summary', 'isPublic', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == profileId
+        && isValidGame(data.game)
+        && isValidString(data.mode, 1, 40)
+        && isValidSessionResult(data.result)
+        && isNonNegNumber(data.accuracyPct, 100)
+        && isNonNegNumber(data.xpEarned, 5000)
+        && isValidString(data.summary, 1, 160)
+        && data.isPublic is bool
+        && data.createdAt == request.time;
+    }
+
+    function isValidFriendLink(data, profileId, friendUid) {
+      return data.keys().hasAll(['uid', 'friendUid', 'friendHandle', 'friendNickname', 'friendAvatar', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'friendUid', 'friendHandle', 'friendNickname', 'friendAvatar', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == profileId
+        && isValidId(data.friendUid)
+        && data.friendUid == friendUid
+        && data.friendUid != profileId
+        && isValidHandle(data.friendHandle)
+        && isValidString(data.friendNickname, 2, 32)
+        && isValidString(data.friendAvatar, 1, 12)
+        && data.createdAt == request.time;
+    }
+
+    // =========================================================================
+    // COLLECTION: /profiles/{profileId} (Public Game Profiles — Zero PII)
+    // =========================================================================
+    match /profiles/{profileId} {
+      allow get: if isValidId(profileId)
+        && ((isSignedIn() && request.auth.uid == profileId) || (resource != null && existing().isPublic == true));
+
+      allow list: if (isSignedIn() && existing().uid == request.auth.uid)
+        || existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(profileId)
+        && request.auth.uid == profileId
+        && isValidProfile(incoming(), profileId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(profileId)
+        && request.auth.uid == profileId
+        && isValidProfile(incoming(), profileId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Edit Identity & Visibility
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'handle', 'nickname', 'avatar', 'title', 'bio', 'favoriteGame', 'isPublic', 'updatedAt'
+          ])
+          ||
+          // Action 2: Sync Performance Stats, XP, Mastery & Achievements
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'xp', 'gamesPlayed', 'gamesWon', 'optimalMoves', 'puzzlesSolved', 'learnedCount',
+            'pokerStats', 'chessStats', 'checkersStats', 'ludoStats', 'poolStats',
+            'masteredSkills', 'achievements', 'updatedAt'
+          ])
+          ||
+          // Action 3: Combined Identity + Initial Local Sync
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'handle', 'nickname', 'avatar', 'title', 'bio', 'favoriteGame', 'isPublic',
+            'xp', 'gamesPlayed', 'gamesWon', 'optimalMoves', 'puzzlesSolved', 'learnedCount',
+            'pokerStats', 'chessStats', 'checkersStats', 'ludoStats', 'poolStats',
+            'masteredSkills', 'achievements', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(profileId)
+        && request.auth.uid == profileId;
+
+      // Subcollection: /profiles/{profileId}/learnings/{learningId}
+      match /learnings/{learningId} {
+        allow get: if isValidId(profileId) && isValidId(learningId)
+          && (
+            (isSignedIn() && request.auth.uid == profileId)
+            || (resource != null && existing().isPublic == true && get(/databases/$(database)/documents/profiles/$(profileId)).data.isPublic == true)
+          );
+
+        allow list: if (isSignedIn() && request.auth.uid == profileId && existing().uid == request.auth.uid)
+          || (existing().isPublic == true && get(/databases/$(database)/documents/profiles/$(profileId)).data.isPublic == true);
+
+        allow create: if isVerifiedUser()
+          && isValidId(profileId)
+          && isValidId(learningId)
+          && request.auth.uid == profileId
+          && isValidLearning(incoming(), profileId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/profiles/$(profileId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(profileId)
+          && isValidId(learningId)
+          && request.auth.uid == profileId
+          && isValidLearning(incoming(), profileId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Update Mastery Status
+            incoming().diff(existing()).affectedKeys().hasOnly(['mastery', 'updatedAt'])
+            ||
+            // Action 2: Edit Study Note Content / Visibility
+            incoming().diff(existing()).affectedKeys().hasOnly(['game', 'topic', 'note', 'mastery', 'isPublic', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(profileId)
+          && isValidId(learningId)
+          && request.auth.uid == profileId;
+      }
+
+      // Subcollection: /profiles/{profileId}/sessions/{sessionId}
+      match /sessions/{sessionId} {
+        allow get: if isValidId(profileId) && isValidId(sessionId)
+          && (
+            (isSignedIn() && request.auth.uid == profileId)
+            || (resource != null && existing().isPublic == true && get(/databases/$(database)/documents/profiles/$(profileId)).data.isPublic == true)
+          );
+
+        allow list: if (isSignedIn() && request.auth.uid == profileId && existing().uid == request.auth.uid)
+          || (existing().isPublic == true && get(/databases/$(database)/documents/profiles/$(profileId)).data.isPublic == true);
+
+        allow create: if isVerifiedUser()
+          && isValidId(profileId)
+          && isValidId(sessionId)
+          && request.auth.uid == profileId
+          && isValidSession(incoming(), profileId)
+          && exists(/databases/$(database)/documents/profiles/$(profileId));
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(profileId)
+          && isValidId(sessionId)
+          && request.auth.uid == profileId;
+      }
+
+      // Subcollection: /profiles/{profileId}/friends/{friendUid}
+      match /friends/{friendUid} {
+        allow get: if isSignedIn()
+          && isValidId(profileId)
+          && isValidId(friendUid)
+          && request.auth.uid == profileId;
+
+        allow list: if isSignedIn()
+          && request.auth.uid == profileId
+          && existing().uid == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(profileId)
+          && isValidId(friendUid)
+          && request.auth.uid == profileId
+          && friendUid != profileId
+          && isValidFriendLink(incoming(), profileId, friendUid)
+          && exists(/databases/$(database)/documents/profiles/$(profileId))
+          && exists(/databases/$(database)/documents/profiles/$(friendUid));
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(profileId)
+          && isValidId(friendUid)
+          && request.auth.uid == profileId;
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION: /handles/{handleId} (Unique Handle Lookup — Zero PII)
+    // =========================================================================
+    match /handles/{handleId} {
+      allow get: if isValidHandle(handleId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidHandle(handleId)
+        && isValidHandleDoc(incoming(), handleId)
+        && existsAfter(/databases/$(database)/documents/profiles/$(request.auth.uid));
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidHandle(handleId)
+        && existing().uid == request.auth.uid;
+    }
+
+    // =========================================================================
+    // COLLECTION: /users_private/{userId} (Strict PII Isolation)
+    // =========================================================================
+    match /users_private/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidPrivateUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidPrivateUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'shareEnabled', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+    }
+  }
+}

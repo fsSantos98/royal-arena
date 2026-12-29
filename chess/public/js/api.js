@@ -95,10 +95,18 @@ export const api = {
   getNetworkInfo: () => request('GET', '/api/network-info'),
   getRooms: () => request('GET', '/api/rooms'),
   createRoom: (payload) => request('POST', '/api/rooms', payload),
-  joinRoom: (code, guestName) =>
-    request('POST', `/api/rooms/${encodeURIComponent(code)}/join`, { guestName }),
+  joinRoom: (code, guestName, playerToken = null) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/join`, { guestName, ...(playerToken ? { playerToken } : {}) }),
   makeRoomMove: (code, payload) =>
     request('POST', `/api/rooms/${encodeURIComponent(code)}/move`, payload),
+  offerRoomDraw: (code, token) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/draw-offer`, { token }),
+  respondRoomDraw: (code, token, accept) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/draw-respond`, { token, accept }),
+  requestRoomTakeback: (code, token) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/takeback-request`, { token }),
+  respondRoomTakeback: (code, token, accept) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/takeback-respond`, { token, accept }),
   resignRoom: (code, token) =>
     request('POST', `/api/rooms/${encodeURIComponent(code)}/resign`, { token }),
   rematchRoom: (code, token) =>
@@ -139,7 +147,7 @@ export function createSseStream(url, handlers = {}) {
       });
     };
 
-    ['state', 'clock', 'coach', 'gameover', 'room_state', 'move', 'rematch', 'ping'].forEach(bindEvent);
+    ['state', 'clock', 'coach', 'gameover', 'room_state', 'move', 'rematch', 'draw_offer', 'takeback_offer', 'ping'].forEach(bindEvent);
 
     source.onopen = () => {
       if (typeof handlers.onOpen === 'function') handlers.onOpen();

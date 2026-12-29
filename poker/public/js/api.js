@@ -175,6 +175,13 @@ export const api = {
     });
   },
 
+  roomRebuy(roomId, playerId, amount) {
+    return request(`/api/rooms/${encodeURIComponent(roomId)}/rebuy`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId, amount }),
+    });
+  },
+
   leaveRoom(roomId, playerId) {
     return request(`/api/rooms/${encodeURIComponent(roomId)}/leave`, {
       method: 'POST',

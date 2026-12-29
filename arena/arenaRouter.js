@@ -1,4 +1,5 @@
 import { defaultArenaStore } from './arenaStore.js';
+import { defaultSocialHub } from './socialHub.js';
 import { defaultWalletStore } from '../poker/src/server/walletStore.js';
 import { addCoinsTransaction } from '../chess/src/server/profileStore.js';
 import { addCoinsTransaction as addCheckersCoins } from '../checkers/src/server/profileStore.js';
@@ -22,11 +23,54 @@ async function readJson(req) {
   }
 }
 
-export async function handleArenaApi(req, res, url, store = defaultArenaStore) {
+export async function handleArenaApi(req, res, url, store = defaultArenaStore, socialHub = defaultSocialHub) {
   const pathname = url.pathname;
 
   if (req.method === 'GET' && pathname === '/api/arena/summary') {
     return sendJson(res, 200, { ok: true, ...store.getSummary() });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/arena/rooms') {
+    return sendJson(res, 200, { ok: true, rooms: socialHub.listAllActiveRooms() });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/arena/h2h') {
+    const player = url.searchParams.get('player') || '';
+    return sendJson(res, 200, { ok: true, rivalries: socialHub.listRivalries(player) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/arena/h2h') {
+    const body = await readJson(req);
+    const result = socialHub.recordRivalryMatch(body || {});
+    return sendJson(res, result.ok ? 200 : 400, result);
+  }
+
+  const socialStreamMatch = pathname.match(/^\/api\/arena\/social\/([^/]+)\/stream$/);
+  if (req.method === 'GET' && socialStreamMatch) {
+    const roomKey = decodeURIComponent(socialStreamMatch[1]);
+    const spectator = url.searchParams.get('spectator') === '1';
+    const name = url.searchParams.get('name') || 'Visitante';
+    const ok = socialHub.attachStream(roomKey, res, { spectator, name });
+    if (!ok) {
+      return sendJson(res, 400, { ok: false, error: 'Sala inválida.' });
+    }
+    return;
+  }
+
+  const socialChatMatch = pathname.match(/^\/api\/arena\/social\/([^/]+)\/chat$/);
+  if (req.method === 'POST' && socialChatMatch) {
+    const roomKey = decodeURIComponent(socialChatMatch[1]);
+    const body = await readJson(req);
+    const result = socialHub.postChat(roomKey, body || {});
+    return sendJson(res, result.ok ? 200 : 400, result);
+  }
+
+  const socialReactionMatch = pathname.match(/^\/api\/arena\/social\/([^/]+)\/reaction$/);
+  if (req.method === 'POST' && socialReactionMatch) {
+    const roomKey = decodeURIComponent(socialReactionMatch[1]);
+    const body = await readJson(req);
+    const result = socialHub.postReaction(roomKey, body || {});
+    return sendJson(res, result.ok ? 200 : 400, result);
   }
 
   if (req.method === 'POST' && pathname === '/api/arena/profile') {
@@ -48,7 +92,6 @@ export async function handleArenaApi(req, res, url, store = defaultArenaStore) {
     if (!result.ok) {
       return sendJson(res, 400, { ok: false, error: { code: 'CLAIM_FAILED', message: result.error } });
     }
-    // Credit Chess, Checkers Arena Coins and Poker Bankroll bonus when claimed from the Portal
     try {
       addCoinsTransaction('TRAINING_BONUS', result.rewardCoins, `Missão diária: ${code}`, code);
     } catch {

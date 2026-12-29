@@ -6,6 +6,7 @@ import { generateLegalMoves, isInCheck } from '../engine/movegen.js';
 import { getGameStatus, buildLegalMovesMap } from '../engine/rules.js';
 import { findLegalMove, moveToSan, moveToUci } from '../engine/pgn.js';
 import { TIME_CONTROLS, sendSseEvent } from './gameManager.js';
+import { defaultSocialHub } from '../../../arena/socialHub.js';
 
 const rooms = new Map();
 
@@ -59,17 +60,24 @@ function computeCaptured(history) {
   return { byWhite, byBlack, materialDiff };
 }
 
-function buildRoomChessState(room, forColor) {
+function buildRoomChessState(room, forColor, { isSpectator = false } = {}) {
   const board = room.board;
   const fen = exportFen(board);
   const inCheck = isInCheck(board, board.turn);
   const checkedKingSquare = inCheck ? sqToAlgebraic(board.kingSq[board.turn]) : null;
 
-  // Zero state leakage: only send legalMoves if it is `forColor`'s turn and game is ACTIVE
   let legalMoves = {};
-  if (room.status === 'ACTIVE' && board.turn === forColor) {
+  if (!isSpectator && room.status === 'ACTIVE' && board.turn === forColor) {
     legalMoves = buildLegalMovesMap(generateLegalMoves(board));
   }
+
+  const wToken = room.players.w?.token;
+  const bToken = room.players.b?.token;
+  const series = {
+    wWins: wToken ? Number(room.seriesWins[wToken] || 0) : 0,
+    bWins: bToken ? Number(room.seriesWins[bToken] || 0) : 0,
+    draws: Number(room.seriesDraws || 0),
+  };
 
   return {
     gameId: room.code,
@@ -78,6 +86,11 @@ function buildRoomChessState(room, forColor) {
     fen,
     turn: board.turn,
     playerColor: forColor,
+    isSpectator: Boolean(isSpectator),
+    spectators: room.spectators.size,
+    series,
+    drawOfferBy: room.drawOfferBy || null,
+    takebackBy: room.takebackBy || null,
     ply: room.history.length,
     moveNumber: board.fullmoveNumber,
     inCheck,
@@ -123,9 +136,15 @@ function buildRoomChessState(room, forColor) {
 function broadcastRoom(room, event, extra = {}) {
   for (const [color, slot] of Object.entries(room.players)) {
     if (!slot || slot.streams.size === 0) continue;
-    const state = buildRoomChessState(room, color);
+    const state = buildRoomChessState(room, color, { isSpectator: false });
     for (const res of slot.streams) {
       sendSseEvent(res, event, { ...extra, state });
+    }
+  }
+  if (room.spectators.size > 0) {
+    const specState = buildRoomChessState(room, 'w', { isSpectator: true });
+    for (const res of [...room.spectators]) {
+      sendSseEvent(res, event, { ...extra, state: specState });
     }
   }
 }
@@ -158,10 +177,31 @@ function syncRoomClock(room) {
 function endRoomGame(room, { status, winner, score, reason }) {
   if (room.status !== 'ACTIVE' && room.status !== 'WAITING') return;
   room.status = status;
+  room.drawOfferBy = null;
+  room.takebackBy = null;
   if (room.clockInterval) {
     clearInterval(room.clockInterval);
     room.clockInterval = null;
   }
+  if (winner === 'w' && room.players.w?.token) {
+    room.seriesWins[room.players.w.token] = (room.seriesWins[room.players.w.token] || 0) + 1;
+  } else if (winner === 'b' && room.players.b?.token) {
+    room.seriesWins[room.players.b.token] = (room.seriesWins[room.players.b.token] || 0) + 1;
+  } else {
+    room.seriesDraws += 1;
+  }
+
+  if (room.players.w && room.players.b) {
+    const winnerName = winner === 'w' ? room.players.w.name : winner === 'b' ? room.players.b.name : 'DRAW';
+    defaultSocialHub.recordRivalryMatch({
+      playerA: room.players.w.name,
+      playerB: room.players.b.name,
+      winner: winnerName,
+      game: 'CHESS',
+      scoreText: score || '1-0',
+    });
+  }
+
   room.result = { winner, score, reason, eloDelta: 0, xpEarned: 0, coinsEarned: 0 };
   broadcastRoom(room, 'gameover');
 }
@@ -182,6 +222,7 @@ export function listRooms() {
       timeControl: room.clock.timeControl,
       hostName: room.players.w?.name || room.players.b?.name || 'Host',
       playersCount: (room.players.w ? 1 : 0) + (room.players.b ? 1 : 0),
+      spectators: room.spectators.size,
     });
   }
   return { rooms: list };
@@ -198,6 +239,11 @@ export function createRoom({ hostName = 'Host', color = 'w', timeControl = 'BLIT
     status: 'WAITING',
     board: parseFen(START_FEN),
     players: { w: null, b: null },
+    spectators: new Set(),
+    seriesWins: {},
+    seriesDraws: 0,
+    drawOfferBy: null,
+    takebackBy: null,
     clock: {
       enabled: tc.enabled,
       timeControl: TIME_CONTROLS[timeControl] ? timeControl : 'BLITZ_3_2',
@@ -211,6 +257,7 @@ export function createRoom({ hostName = 'Host', color = 'w', timeControl = 'BLIT
     result: null,
     rematchVotes: new Set(),
     clockInterval: null,
+    createdAt: new Date().toISOString(),
   };
 
   room.players[hostColor] = {
@@ -229,9 +276,33 @@ export function createRoom({ hostName = 'Host', color = 'w', timeControl = 'BLIT
   };
 }
 
-export function joinRoom(code, { guestName = 'Convidado' } = {}) {
+export function joinRoom(code, { guestName = 'Convidado', playerToken = '' } = {}) {
   const room = rooms.get(String(code).toUpperCase());
   if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala não encontrada');
+
+  if (playerToken) {
+    if (room.players.w?.token === playerToken) {
+      room.players.w.connected = true;
+      return {
+        roomCode: room.code,
+        playerToken,
+        playerColor: 'w',
+        reconnected: true,
+        state: buildRoomChessState(room, 'w'),
+      };
+    }
+    if (room.players.b?.token === playerToken) {
+      room.players.b.connected = true;
+      return {
+        roomCode: room.code,
+        playerToken,
+        playerColor: 'b',
+        reconnected: true,
+        state: buildRoomChessState(room, 'b'),
+      };
+    }
+  }
+
   if (room.players.w && room.players.b) {
     throw makeError(409, 'ROOM_FULL', 'A sala já está cheia');
   }
@@ -253,6 +324,7 @@ export function joinRoom(code, { guestName = 'Convidado' } = {}) {
       if (room.status !== 'ACTIVE') return;
       syncRoomClock(room);
     }, 1000);
+    if (typeof room.clockInterval.unref === 'function') room.clockInterval.unref();
   }
 
   broadcastRoom(room, 'room_state');
@@ -264,10 +336,15 @@ export function joinRoom(code, { guestName = 'Convidado' } = {}) {
   };
 }
 
-export function attachRoomStream(code, token, res) {
+export function attachRoomStream(code, token, res, { spectator = false } = {}) {
   const room = rooms.get(String(code).toUpperCase());
   if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala não encontrada');
-  const { color, slot } = resolvePlayerByToken(room, token);
+
+  const isSpec = Boolean(spectator) || !token;
+  let player = null;
+  if (!isSpec) {
+    player = resolvePlayerByToken(room, token);
+  }
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -275,20 +352,32 @@ export function attachRoomStream(code, token, res) {
     Connection: 'keep-alive',
   });
 
-  slot.connected = true;
-  slot.streams.add(res);
-  sendSseEvent(res, 'room_state', { state: buildRoomChessState(room, color) });
+  if (isSpec) {
+    room.spectators.add(res);
+    sendSseEvent(res, 'room_state', { state: buildRoomChessState(room, 'w', { isSpectator: true }) });
+    broadcastRoom(room, 'room_state');
+  } else {
+    player.slot.connected = true;
+    player.slot.streams.add(res);
+    sendSseEvent(res, 'room_state', { state: buildRoomChessState(room, player.color) });
+  }
 
   const pingTimer = setInterval(() => {
     sendSseEvent(res, 'ping', { ts: Date.now() });
   }, 15_000);
+  if (typeof pingTimer.unref === 'function') pingTimer.unref();
 
   res.on('close', () => {
     clearInterval(pingTimer);
-    slot.streams.delete(res);
-    if (slot.streams.size === 0) {
-      slot.connected = false;
+    if (isSpec) {
+      room.spectators.delete(res);
       broadcastRoom(room, 'room_state');
+    } else {
+      player.slot.streams.delete(res);
+      if (player.slot.streams.size === 0) {
+        player.slot.connected = false;
+        broadcastRoom(room, 'room_state');
+      }
     }
   });
 }
@@ -403,6 +492,7 @@ export function requestRematch(code, { token }) {
       room.clockInterval = setInterval(() => {
         if (room.status === 'ACTIVE') syncRoomClock(room);
       }, 1000);
+      if (typeof room.clockInterval.unref === 'function') room.clockInterval.unref();
     }
     broadcastRoom(room, 'rematch', { accepted: true });
   } else {
@@ -411,6 +501,68 @@ export function requestRematch(code, { token }) {
 
   const newColor = room.players.w?.token === token ? 'w' : 'b';
   return { accepted, state: buildRoomChessState(room, newColor) };
+}
+
+export function offerRoomDraw(code, { token }) {
+  const room = rooms.get(String(code).toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala não encontrada');
+  const { color } = resolvePlayerByToken(room, token);
+  if (room.status !== 'ACTIVE') throw makeError(409, 'GAME_NOT_ACTIVE', 'Partida não está ativa');
+  room.drawOfferBy = color;
+  broadcastRoom(room, 'draw_offer', { byColor: color });
+  return { state: buildRoomChessState(room, color) };
+}
+
+export function respondRoomDraw(code, { token, accept = false }) {
+  const room = rooms.get(String(code).toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala não encontrada');
+  const { color } = resolvePlayerByToken(room, token);
+  if (!room.drawOfferBy || room.drawOfferBy === color) {
+    throw makeError(400, 'NO_DRAW_OFFER', 'Não há proposta de empate pendente para você');
+  }
+  room.drawOfferBy = null;
+  if (accept) {
+    endRoomGame(room, {
+      status: 'DRAW_AGREED',
+      winner: null,
+      score: '1/2-1/2',
+      reason: 'Empate por comum acordo',
+    });
+  } else {
+    broadcastRoom(room, 'room_state', { drawDeclinedBy: color });
+  }
+  return { accepted: Boolean(accept), state: buildRoomChessState(room, color) };
+}
+
+export function requestRoomTakeback(code, { token }) {
+  const room = rooms.get(String(code).toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala não encontrada');
+  const { color } = resolvePlayerByToken(room, token);
+  if (room.status !== 'ACTIVE' || room.history.length === 0) {
+    throw makeError(400, 'CANNOT_TAKEBACK', 'Não há lances para voltar');
+  }
+  room.takebackBy = color;
+  broadcastRoom(room, 'takeback_offer', { byColor: color });
+  return { state: buildRoomChessState(room, color) };
+}
+
+export function respondRoomTakeback(code, { token, accept = false }) {
+  const room = rooms.get(String(code).toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala não encontrada');
+  const { color } = resolvePlayerByToken(room, token);
+  if (!room.takebackBy || room.takebackBy === color) {
+    throw makeError(400, 'NO_TAKEBACK', 'Não há pedido de volta de lance pendente');
+  }
+  room.takebackBy = null;
+  if (accept && room.history.length > 0) {
+    room.history.pop();
+    const prevFen = room.history.length > 0 ? room.history[room.history.length - 1].fen : START_FEN;
+    room.board = parseFen(prevFen);
+    room.lastMove = null;
+    room.clock.lastTickAt = Date.now();
+  }
+  broadcastRoom(room, 'room_state', { takebackAccepted: Boolean(accept) });
+  return { accepted: Boolean(accept), state: buildRoomChessState(room, color) };
 }
 
 export function leaveRoom(code, { token }) {
@@ -425,3 +577,23 @@ export function leaveRoom(code, { token }) {
   rooms.delete(room.code);
   return { closed: true };
 }
+
+defaultSocialHub.registerRoomProvider('CHESS', () =>
+  Array.from(rooms.values()).map((room) => {
+    const wWins = room.players.w?.token ? Number(room.seriesWins[room.players.w.token] || 0) : 0;
+    const bWins = room.players.b?.token ? Number(room.seriesWins[room.players.b.token] || 0) : 0;
+    return {
+      code: room.code,
+      name: `${room.players.w?.name || room.players.b?.name || 'Mesa'} · Xadrez`,
+      mode: room.clock.timeControl.replace(/_/g, ' '),
+      status: room.status === 'WAITING' ? 'WAITING' : 'IN_PROGRESS',
+      players: (room.players.w ? 1 : 0) + (room.players.b ? 1 : 0),
+      maxPlayers: 2,
+      spectators: room.spectators.size,
+      seriesText: wWins + bWins > 0 ? `Série ${wWins}×${bWins}` : '',
+      joinPath: `/chess/?sala=${encodeURIComponent(room.code)}`,
+      watchPath: `/chess/?sala=${encodeURIComponent(room.code)}&watch=1`,
+      createdAt: room.createdAt,
+    };
+  })
+);

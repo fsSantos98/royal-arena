@@ -93,10 +93,20 @@ export const api = {
   getNetworkInfo: () => request('GET', '/api/network-info'),
   getRooms: () => request('GET', '/api/rooms'),
   createRoom: (payload) => request('POST', '/api/rooms', payload),
-  joinRoom: (code, guestName) =>
-    request('POST', `/api/rooms/${encodeURIComponent(code)}/join`, { guestName }),
+  joinRoom: (code, guestName, playerToken = null) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/join`, { guestName, ...(playerToken ? { playerToken } : {}) }),
   makeRoomMove: (code, payload) =>
     request('POST', `/api/rooms/${encodeURIComponent(code)}/move`, payload),
+  offerRoomDraw: (code, playerToken) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/draw-offer`, { playerToken }),
+  respondRoomDraw: (code, playerToken, accept) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/draw-respond`, { playerToken, accept }),
+  requestRoomTakeback: (code, playerToken) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/takeback-request`, { playerToken }),
+  respondRoomTakeback: (code, playerToken, accept) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/takeback-respond`, { playerToken, accept }),
+  resignRoom: (code, playerToken) =>
+    request('POST', `/api/rooms/${encodeURIComponent(code)}/resign`, { playerToken }),
   rematchRoom: (code, playerToken) =>
     request('POST', `/api/rooms/${encodeURIComponent(code)}/rematch`, { playerToken }),
   leaveRoom: (code, playerToken) =>

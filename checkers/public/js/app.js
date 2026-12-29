@@ -14,6 +14,16 @@ import {
   escapeHtml,
 } from './modals.js';
 import { sound } from './sound.js';
+import {
+  resolveBestPlayerName,
+  saveRoomSession,
+  loadRoomSession,
+  clearRoomSession,
+  readRoomParamsFromUrl,
+  openShareRoomModal,
+  mountRoomSocialDock,
+  unmountRoomSocialDock,
+} from '/portal/friends-room-kit.js';
 
 const CLASSIFICATION_META = {
   BRILLIANT: { symbol: '!!', label: 'Brilhante' },
@@ -89,6 +99,7 @@ class RoyalCheckersApp {
       onStartBossRush: (variant) => this.startBossRush(variant),
       onOpenReplay: (gameId) => this.openGameReplay(gameId),
       onJoinLanRoom: (roomData) => this.enterLanRoom(roomData),
+      onWatchLanRoom: (code) => this.enterLanSpectator(code),
       onProfileUpdated: (profile) => this.updateTopbarProfile(profile),
     });
 
@@ -97,6 +108,7 @@ class RoyalCheckersApp {
     this._initKeyboardShortcuts();
     this.lobby.refreshProfile();
     this.lobby.setTab('duel');
+    this._handleUrlOrReconnect();
   }
 
   _initControls() {
@@ -116,6 +128,11 @@ class RoyalCheckersApp {
     document.getElementById('btn-hint')?.addEventListener('click', () => this.requestHint());
     document.getElementById('btn-toggle-coach-arena')?.addEventListener('click', () => this.toggleCoachPanel());
     document.getElementById('btn-resign')?.addEventListener('click', () => this.resignCurrentGame());
+    document.getElementById('btn-lan-draw')?.addEventListener('click', () => this.offerLanDraw());
+    document.getElementById('btn-lan-takeback')?.addEventListener('click', () => this.requestLanTakeback());
+    document.getElementById('btn-lan-share-qr')?.addEventListener('click', () => this.openLanShareModal());
+    document.getElementById('btn-lan-offer-accept')?.addEventListener('click', () => this.respondLanOffer(true));
+    document.getElementById('btn-lan-offer-decline')?.addEventListener('click', () => this.respondLanOffer(false));
     document.getElementById('btn-next-puzzle')?.addEventListener('click', () => {
       this.startPuzzleChallenge(this.lobby.selectedPuzzleTheme, this.lobby.selectedVariant);
     });
@@ -270,9 +287,11 @@ class RoyalCheckersApp {
       clearInterval(this.puzzleRushTimer);
       this.puzzleRushTimer = null;
     }
-    if (this.lanSession?.code && this.lanSession?.playerToken) {
+    unmountRoomSocialDock();
+    if (this.lanSession?.code && !this.lanSession?.isSpectator && this.lanSession?.playerToken) {
       api.leaveRoom(this.lanSession.code, this.lanSession.playerToken).catch(() => {});
     }
+    clearRoomSession('CHECKERS');
     this.replayPly = null;
     this.board.setCoachArrows([]);
     this._hideBotBubble();
@@ -707,7 +726,59 @@ class RoyalCheckersApp {
   // =========================================================================
   // LAN MULTIPLAYER VIA SSE
   // =========================================================================
-  enterLanRoom({ room, playerToken, playerColor }) {
+  async _handleUrlOrReconnect() {
+    const params = readRoomParamsFromUrl();
+    if (params.roomCode) {
+      if (params.watch) {
+        this.enterLanSpectator(params.roomCode);
+        return;
+      }
+      const saved = loadRoomSession('CHECKERS');
+      const token = saved?.code === params.roomCode ? saved.playerToken : null;
+      try {
+        const res = await api.joinRoom(
+          params.roomCode,
+          resolveBestPlayerName(this._arenaNickname || this.lobby.profile?.username || 'Jogador'),
+          token
+        );
+        this.enterLanRoom({
+          room: res.room,
+          playerToken: res.playerToken,
+          playerColor: res.assignedColor || 'b',
+        });
+        return;
+      } catch {
+        this.enterLanSpectator(params.roomCode);
+        return;
+      }
+    }
+    if (params.create) {
+      document.querySelectorAll('.nav-tab[data-nav]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.nav === 'lan');
+      });
+      this.lobby.setTab('lan');
+      return;
+    }
+    const saved = loadRoomSession('CHECKERS');
+    if (saved?.code && saved?.playerToken) {
+      try {
+        const res = await api.joinRoom(
+          saved.code,
+          resolveBestPlayerName(this._arenaNickname || this.lobby.profile?.username || 'Jogador'),
+          saved.playerToken
+        );
+        this.enterLanRoom({
+          room: res.room,
+          playerToken: res.playerToken,
+          playerColor: res.assignedColor || saved.playerColor || 'w',
+        });
+      } catch {
+        clearRoomSession('CHECKERS');
+      }
+    }
+  }
+
+  enterLanRoom({ room, playerToken, playerColor, showShareModal = false }) {
     this._cleanupActiveSession();
     this.sessionType = 'LAN';
     this.lanSession = {
@@ -715,8 +786,15 @@ class RoyalCheckersApp {
       room,
       playerToken,
       playerColor: playerColor || 'w',
+      isSpectator: false,
     };
     this.gameOverModalShownForId = null;
+
+    saveRoomSession('CHECKERS', {
+      code: room.code,
+      playerToken,
+      playerColor: this.lanSession.playerColor,
+    });
 
     this.switchView('arena');
     this.board.setPlayerColor(this.lanSession.playerColor);
@@ -729,45 +807,123 @@ class RoyalCheckersApp {
 
     this._configureArenaToolbar();
     this._renderLanBanner();
-    this._renderVariantBadge(room.variant || 'BRAZILIAN', 'LAN');
+    this._renderVariantBadge(room.variant || 'BRAZILIAN', 'AMIGOS');
     this.renderPlayerBars();
     this._renderLanHud();
 
-    this.sse = createSseStream(
-      `/api/rooms/${encodeURIComponent(room.code)}/stream?token=${encodeURIComponent(playerToken)}`,
-      {
-        snapshot: (data) => this._applyLanUpdate(data),
-        room_update: (data) => this._applyLanUpdate(data),
-        move: (data) => {
-          this._applyLanUpdate(data);
-          const m = data?.move || data?.state?.lastMove;
-          if (m) sound.playForMove(m);
-        },
-        clock: (clocks) => this._syncClockState(clocks),
-        rematch_requested: () => {
-          showToast('Adversário solicitou revanche! Clique em "Revanche LAN".', 'gold');
-        },
-        player_left: (data) => {
-          const msg = data?.message || (data?.name ? `${data.name} saiu da sala.` : 'O outro jogador saiu da sala.');
-          showToast(msg, 'error');
-          this._renderLanBanner('Adversário desconectado');
-        },
-        game_over: (data) => {
-          this._applyLanUpdate(data);
-          const isWin = data?.winner === this.lanSession?.playerColor;
-          sound.playGameOver(isWin);
-          if (isWin) launchNeonConfetti(45);
-          showGameOverModal(
-            { ...data, playerColor: this.lanSession?.playerColor },
-            {
-              onRematch: () => this.requestLanRematch(),
-              onAnalyze: () => this.jumpToPly(0),
-              onLobby: () => this.returnToLobby('lan'),
-            }
-          );
-        },
-      }
-    );
+    this._attachLanSse(`/api/rooms/${encodeURIComponent(room.code)}/stream?token=${encodeURIComponent(playerToken)}`, room.code, false);
+    if (showShareModal) {
+      this.openLanShareModal();
+    }
+  }
+
+  enterLanSpectator(roomCode) {
+    const code = String(roomCode || '').trim().toUpperCase();
+    if (!code) return;
+    this._cleanupActiveSession();
+    this.sessionType = 'LAN';
+    this.lanSession = {
+      code,
+      room: { code, status: 'WAITING', variant: 'BRAZILIAN' },
+      playerToken: null,
+      playerColor: 'w',
+      isSpectator: true,
+    };
+    this.gameOverModalShownForId = null;
+
+    this.switchView('arena');
+    this.board.setPlayerColor('w');
+    this.board.setOrientation('w');
+    this.board.setInteractive(false);
+    this.board.setCoachArrows([]);
+
+    this._configureArenaToolbar();
+    this._renderLanBanner('👁 Modo Espectador · Conectando...');
+    this._attachLanSse(`/api/rooms/${encodeURIComponent(code)}/stream?spectator=1`, code, true);
+    showToast(`Assistindo sala ${code} ao vivo!`, 'info');
+  }
+
+  _attachLanSse(streamUrl, code, isSpectator) {
+    this.sse = createSseStream(streamUrl, {
+      snapshot: (data) => {
+        if (!isSpectator && data?.assignedColor && this.lanSession) {
+          this.lanSession.playerColor = data.assignedColor;
+          this.board.setPlayerColor(data.assignedColor);
+          this.board.setOrientation(data.assignedColor);
+        }
+        this._applyLanUpdate(data);
+      },
+      room_update: (data) => {
+        if (data?.rematchStarted && !isSpectator && this.lanSession) {
+          // Colors swap on rematch
+          const nextColor = this.lanSession.playerColor === 'w' ? 'b' : 'w';
+          this.lanSession.playerColor = nextColor;
+          this.board.setPlayerColor(nextColor);
+          this.board.setOrientation(nextColor);
+          showToast('Revanche iniciada (cores invertidas)!', 'success');
+        }
+        this._applyLanUpdate(data);
+      },
+      move: (data) => {
+        this._applyLanUpdate(data);
+        const m = data?.move || data?.state?.lastMove;
+        if (m) sound.playForMove(m);
+      },
+      clock: (clocks) => this._syncClockState(clocks),
+      draw_offer: (data) => {
+        this._applyLanUpdate(data);
+        if (!isSpectator && data?.byColor && data.byColor !== this.lanSession?.playerColor) {
+          showToast('Seu amigo propôs empate! Veja o aviso acima do tabuleiro.', 'gold');
+        }
+      },
+      takeback_offer: (data) => {
+        this._applyLanUpdate(data);
+        if (!isSpectator && data?.byColor && data.byColor !== this.lanSession?.playerColor) {
+          showToast('Seu amigo pediu para voltar o último lance.', 'info');
+        }
+      },
+      rematch_requested: () => {
+        showToast('Adversário solicitou revanche! Clique em "Revanche LAN".', 'gold');
+      },
+      player_left: (data) => {
+        const msg = data?.message || (data?.name ? `${data.name} saiu da sala.` : 'O outro jogador saiu da sala.');
+        showToast(msg, 'error');
+        this._renderLanBanner('Adversário desconectado');
+      },
+      game_over: (data) => {
+        this._applyLanUpdate(data);
+        const isWin = !isSpectator && data?.winner === this.lanSession?.playerColor;
+        sound.playGameOver(isWin);
+        if (isWin) launchNeonConfetti(45);
+        showGameOverModal(
+          { ...data, playerColor: this.lanSession?.playerColor },
+          {
+            onRematch: isSpectator ? null : () => this.requestLanRematch(),
+            onAnalyze: () => this.jumpToPly(0),
+            onLobby: () => this.returnToLobby('lan'),
+          }
+        );
+      },
+    });
+
+    mountRoomSocialDock({
+      roomKey: `CHECKERS:${code}`,
+      playerName: resolveBestPlayerName(this._arenaNickname || this.lobby.profile?.username || 'Jogador'),
+      isSpectator,
+      roomLabel: `Damas · ${code}`,
+      onShareClick: () => this.openLanShareModal(),
+    });
+  }
+
+  openLanShareModal() {
+    if (!this.lanSession?.code) return;
+    openShareRoomModal({
+      game: 'CHECKERS',
+      gamePath: '/checkers/',
+      roomCode: this.lanSession.code,
+      roomName: `Damas · ${this.lanSession.room?.variant === 'CLASSIC' ? 'Clássicas' : 'Brasileiras'}`,
+      subtitle: 'Convide um amigo para jogar ou assistir ao vivo com placar da série.',
+    });
   }
 
   _applyLanUpdate(data) {
@@ -778,22 +934,64 @@ class RoyalCheckersApp {
     if (state) {
       this.lanSession.room.state = state;
       this.board.setState(state, { animate: true });
-      this.board.setInteractive(state.status === 'IN_PROGRESS' && room.status === 'PLAYING');
+      this.board.setInteractive(!this.lanSession.isSpectator && state.status === 'IN_PROGRESS' && room.status === 'PLAYING');
       this._renderMovesList(state.history || []);
     }
     if (data.clocks || room?.clocks) {
       this._syncClockState(data.clocks || room.clocks);
       if (!this.clockRafId) this._startClockLoop();
     }
+    this._configureArenaToolbar();
     this._renderLanBanner();
     this.renderPlayerBars();
   }
 
   async requestLanRematch() {
-    if (!this.lanSession) return;
+    if (!this.lanSession || this.lanSession.isSpectator) return;
     try {
       await api.rematchRoom(this.lanSession.code, this.lanSession.playerToken);
       showToast('Pedido de revanche enviado!', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async offerLanDraw() {
+    if (this.sessionType !== 'LAN' || !this.lanSession || this.lanSession.isSpectator) return;
+    try {
+      const res = await api.offerRoomDraw(this.lanSession.code, this.lanSession.playerToken);
+      this._applyLanUpdate(res);
+      showToast('Proposta de empate enviada ao oponente.', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async requestLanTakeback() {
+    if (this.sessionType !== 'LAN' || !this.lanSession || this.lanSession.isSpectator) return;
+    try {
+      const res = await api.requestRoomTakeback(this.lanSession.code, this.lanSession.playerToken);
+      this._applyLanUpdate(res);
+      showToast('Pedido para voltar o último lance enviado.', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async respondLanOffer(accept) {
+    if (this.sessionType !== 'LAN' || !this.lanSession || this.lanSession.isSpectator) return;
+    const room = this.lanSession.room;
+    const myColor = this.lanSession.playerColor;
+    try {
+      if (room?.drawOfferBy && room.drawOfferBy !== myColor) {
+        const res = await api.respondRoomDraw(this.lanSession.code, this.lanSession.playerToken, accept);
+        this._applyLanUpdate(res);
+        showToast(accept ? 'Empate aceito!' : 'Empate recusado.', accept ? 'gold' : 'info');
+      } else if (room?.takebackBy && room.takebackBy !== myColor) {
+        const res = await api.respondRoomTakeback(this.lanSession.code, this.lanSession.playerToken, accept);
+        this._applyLanUpdate(res);
+        showToast(accept ? 'Último lance revertido!' : 'Pedido de voltar lance recusado.', 'info');
+      }
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -1015,6 +1213,21 @@ class RoyalCheckersApp {
   }
 
   async resignCurrentGame() {
+    if (this.sessionType === 'LAN' && this.lanSession && !this.lanSession.isSpectator) {
+      const ok = await confirmAction({
+        title: 'Abandonar Partida',
+        message: 'Tem certeza que deseja desistir desta partida na sala?',
+        confirmLabel: 'Desistir',
+      });
+      if (!ok) return;
+      try {
+        const res = await api.resignRoom(this.lanSession.code, this.lanSession.playerToken);
+        this._applyLanUpdate(res);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
     if (this.sessionType !== 'GAME' || !this.gameSession) return;
     const ok = await confirmAction({
       title: 'Abandonar Partida',
@@ -1166,12 +1379,16 @@ class RoyalCheckersApp {
     const isGame = this.sessionType === 'GAME';
     const isPuzzle = this.sessionType === 'PUZZLE';
     const isLan = this.sessionType === 'LAN';
+    const isLanPlayer = isLan && !this.lanSession?.isSpectator;
+    const lanPlaying = isLanPlayer && this.lanSession?.room?.status === 'PLAYING' && this.lanSession?.room?.state?.status === 'IN_PROGRESS';
 
     document.getElementById('btn-hint')?.classList.toggle('hidden', !isGame && !isPuzzle);
     document.getElementById('btn-toggle-coach-arena')?.classList.toggle('hidden', !isGame);
-    document.getElementById('btn-resign')?.classList.toggle('hidden', !isGame);
+    document.getElementById('btn-resign')?.classList.toggle('hidden', !(isGame || lanPlaying));
+    document.getElementById('btn-lan-draw')?.classList.toggle('hidden', !lanPlaying);
+    document.getElementById('btn-lan-takeback')?.classList.toggle('hidden', !(lanPlaying && (this.lanSession?.room?.state?.history?.length || 0) > 0));
     document.getElementById('btn-next-puzzle')?.classList.toggle('hidden', !isPuzzle || Boolean(this.puzzleRush?.active));
-    document.getElementById('btn-lan-rematch')?.classList.toggle('hidden', !isLan);
+    document.getElementById('btn-lan-rematch')?.classList.toggle('hidden', !(isLanPlayer && this.lanSession?.room?.status === 'FINISHED'));
 
     const coachBtn = document.getElementById('btn-toggle-coach-arena');
     if (coachBtn && this.gameSession) {
@@ -1254,15 +1471,41 @@ class RoyalCheckersApp {
     const banner = document.getElementById('lan-room-banner');
     const codeEl = document.getElementById('lan-banner-code');
     const statusEl = document.getElementById('lan-banner-status');
+    const seriesEl = document.getElementById('lan-banner-series');
+    const specsEl = document.getElementById('lan-banner-specs');
+    const offerBanner = document.getElementById('lan-offer-banner');
+    const room = this.lanSession.room;
     banner?.classList.remove('hidden');
     if (codeEl) codeEl.textContent = this.lanSession.code || '------';
+    if (seriesEl && room?.series) {
+      seriesEl.textContent = `Série ${room.series.w || 0}×${room.series.b || 0}${room.series.draws ? ` (${room.series.draws}E)` : ''}`;
+    }
+    if (specsEl) {
+      const cnt = Number(room?.spectatorCount || 0);
+      specsEl.classList.toggle('hidden', cnt <= 0);
+      specsEl.textContent = `👁 ${cnt}`;
+    }
     if (statusEl) {
-      const st = this.lanSession.room?.status;
+      const st = room?.status;
       statusEl.innerHTML =
         customStatus ||
-        (st === 'WAITING'
-          ? '<span class="lan-waiting-dot"></span> Aguardando adversário na rede LAN...'
-          : '🟢 Conectado em tempo real');
+        (this.lanSession.isSpectator
+          ? '👁 Modo Espectador · Ao Vivo'
+          : st === 'WAITING'
+          ? '<span class="lan-waiting-dot"></span> Aguardando amigo entrar pelo link ou QR...'
+          : '🟢 Conectado em tempo real · Chat ativo');
+    }
+    if (offerBanner) {
+      const isPlayer = !this.lanSession.isSpectator && room?.status === 'PLAYING';
+      const myColor = this.lanSession.playerColor;
+      const incomingDraw = isPlayer && room?.drawOfferBy && room.drawOfferBy !== myColor;
+      const incomingTakeback = isPlayer && room?.takebackBy && room.takebackBy !== myColor;
+      offerBanner.classList.toggle('hidden', !(incomingDraw || incomingTakeback));
+      if (incomingDraw) {
+        document.getElementById('lan-offer-text').textContent = '🤝 Seu amigo propôs empate nesta partida.';
+      } else if (incomingTakeback) {
+        document.getElementById('lan-offer-text').textContent = '↩️ Seu amigo pediu para voltar o último lance.';
+      }
     }
   }
 

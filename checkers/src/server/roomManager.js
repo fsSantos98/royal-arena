@@ -7,6 +7,7 @@ import os from 'node:os';
 import { createInitialState, normalizeVariant } from '../engine/board.js';
 import { applyMove } from '../engine/rules.js';
 import { parseTimeControl, sendSseEvent } from './gameManager.js';
+import { defaultSocialHub } from '../../../arena/socialHub.js';
 
 const rooms = new Map();
 
@@ -49,11 +50,21 @@ export function getNetworkInfo(port = 3002) {
 }
 
 function buildPublicRoomInfo(room) {
+  const wToken = room.players.w?.token;
+  const bToken = room.players.b?.token;
   return {
     code: room.code,
     variant: room.variant,
     timeControl: room.timeControl,
     status: room.status,
+    spectators: room.spectators.size,
+    series: {
+      wWins: wToken ? Number(room.seriesWins[wToken] || 0) : 0,
+      bWins: bToken ? Number(room.seriesWins[bToken] || 0) : 0,
+      draws: Number(room.seriesDraws || 0),
+    },
+    drawOfferBy: room.drawOfferBy || null,
+    takebackBy: room.takebackBy || null,
     players: {
       w: room.players.w
         ? { name: room.players.w.name, connected: room.players.w.connected, rematchRequested: room.players.w.rematch }
@@ -84,6 +95,9 @@ function broadcastRoom(room, event, extra = {}) {
     for (const res of slot.streams) {
       sendSseEvent(res, event, payload);
     }
+  }
+  for (const res of [...room.spectators]) {
+    sendSseEvent(res, event, payload);
   }
 }
 
@@ -118,11 +132,33 @@ function syncRoomClock(room) {
 }
 
 function endRoomGame(room, winner, termination) {
+  if (room.status === 'FINISHED') return;
   room.status = 'FINISHED';
+  room.drawOfferBy = null;
+  room.takebackBy = null;
   if (room.clockInterval) {
     clearInterval(room.clockInterval);
     room.clockInterval = null;
   }
+  if (winner === 'w' && room.players.w?.token) {
+    room.seriesWins[room.players.w.token] = (room.seriesWins[room.players.w.token] || 0) + 1;
+  } else if (winner === 'b' && room.players.b?.token) {
+    room.seriesWins[room.players.b.token] = (room.seriesWins[room.players.b.token] || 0) + 1;
+  } else {
+    room.seriesDraws += 1;
+  }
+
+  if (room.players.w && room.players.b) {
+    const winnerName = winner === 'w' ? room.players.w.name : winner === 'b' ? room.players.b.name : 'DRAW';
+    defaultSocialHub.recordRivalryMatch({
+      playerA: room.players.w.name,
+      playerB: room.players.b.name,
+      winner: winnerName,
+      game: 'CHECKERS',
+      scoreText: termination || 'FINAL',
+    });
+  }
+
   if (room.state.status !== 'FINISHED') {
     room.state = {
       ...room.state,
@@ -168,6 +204,12 @@ export function createRoom(body = {}) {
     timeControl: tc.key,
     status: 'WAITING',
     state: createInitialState(variant),
+    stateSnapshots: [],
+    spectators: new Set(),
+    seriesWins: {},
+    seriesDraws: 0,
+    drawOfferBy: null,
+    takebackBy: null,
     clocks: {
       enabled: tc.enabled,
       initialMs: tc.initialMs,
@@ -206,6 +248,20 @@ export function joinRoom(code, body = {}) {
   if (!room) {
     throw makeError(404, 'ROOM_NOT_FOUND', 'Sala LAN não encontrada.');
   }
+
+  if (body.playerToken) {
+    const existing = findPlayerByToken(room, body.playerToken);
+    if (existing) {
+      existing.slot.connected = true;
+      return {
+        room: buildPublicRoomInfo(room),
+        assignedColor: existing.color,
+        playerToken: body.playerToken,
+        reconnected: true,
+      };
+    }
+  }
+
   const openColor = !room.players.w ? 'w' : !room.players.b ? 'b' : null;
   if (!openColor) {
     throw makeError(409, 'ROOM_FULL', 'Esta sala já está lotada.');
@@ -233,18 +289,23 @@ export function joinRoom(code, body = {}) {
   };
 }
 
-export function attachRoomStream(code, token, res) {
+export function attachRoomStream(code, token, res, { spectator = false } = {}) {
   const room = rooms.get(String(code || '').toUpperCase());
   if (!room) {
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Sala não encontrada.' } }));
     return;
   }
-  const player = findPlayerByToken(room, token);
-  if (!player) {
-    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: false, error: { code: 'INVALID_PLAYER_TOKEN', message: 'Token de jogador inválido.' } }));
-    return;
+
+  const isSpec = Boolean(spectator) || !token;
+  let player = null;
+  if (!isSpec) {
+    player = findPlayerByToken(room, token);
+    if (!player) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: { code: 'INVALID_PLAYER_TOKEN', message: 'Token de jogador inválido.' } }));
+      return;
+    }
   }
 
   res.writeHead(200, {
@@ -254,13 +315,23 @@ export function attachRoomStream(code, token, res) {
     'X-Accel-Buffering': 'no',
   });
 
-  player.slot.connected = true;
-  player.slot.streams.add(res);
-
-  sendSseEvent(res, 'snapshot', {
-    room: buildPublicRoomInfo(room),
-    assignedColor: player.color,
-  });
+  if (isSpec) {
+    room.spectators.add(res);
+    sendSseEvent(res, 'snapshot', {
+      room: buildPublicRoomInfo(room),
+      assignedColor: 'w',
+      isSpectator: true,
+    });
+    broadcastRoom(room, 'room_update', { spectators: room.spectators.size });
+  } else {
+    player.slot.connected = true;
+    player.slot.streams.add(res);
+    sendSseEvent(res, 'snapshot', {
+      room: buildPublicRoomInfo(room),
+      assignedColor: player.color,
+      isSpectator: false,
+    });
+  }
 
   if (!room.clockInterval && room.status === 'PLAYING') {
     room.clockInterval = setInterval(() => {
@@ -288,9 +359,14 @@ export function attachRoomStream(code, token, res) {
 
   res.on('close', () => {
     clearInterval(heartbeat);
-    player.slot.streams.delete(res);
-    if (player.slot.streams.size === 0) {
-      player.slot.connected = false;
+    if (isSpec) {
+      room.spectators.delete(res);
+      broadcastRoom(room, 'room_update', { spectators: room.spectators.size });
+    } else {
+      player.slot.streams.delete(res);
+      if (player.slot.streams.size === 0) {
+        player.slot.connected = false;
+      }
     }
   });
 }
@@ -317,6 +393,8 @@ export function makeRoomMove(code, body = {}) {
   }
 
   const moveInput = body.notation ? body.notation : { from: body.from, to: body.to, path: body.path };
+  room.stateSnapshots.push(structuredClone(room.state));
+  if (room.stateSnapshots.length > 60) room.stateSnapshots.shift();
   const nextState = applyMove(room.state, moveInput);
 
   if (room.clocks.enabled) {
@@ -325,6 +403,8 @@ export function makeRoomMove(code, body = {}) {
     room.clocks.lastTickAt = Date.now();
   }
 
+  room.drawOfferBy = null;
+  room.takebackBy = null;
   room.state = nextState;
   broadcastRoom(room, 'move', {
     move: nextState.lastMove,
@@ -390,6 +470,66 @@ export function resignRoom(code, body = {}) {
   return { room: buildPublicRoomInfo(room) };
 }
 
+export function offerRoomDraw(code, body = {}) {
+  const room = rooms.get(String(code || '').toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala LAN não encontrada.');
+  const player = findPlayerByToken(room, body.playerToken);
+  if (!player) throw makeError(403, 'INVALID_PLAYER_TOKEN', 'Token de jogador inválido.');
+  if (room.status !== 'PLAYING' || room.state.status !== 'IN_PROGRESS') {
+    throw makeError(400, 'ROOM_NOT_PLAYING', 'A partida não está em andamento.');
+  }
+  room.drawOfferBy = player.color;
+  broadcastRoom(room, 'draw_offer', { byColor: player.color });
+  return { room: buildPublicRoomInfo(room) };
+}
+
+export function respondRoomDraw(code, body = {}) {
+  const room = rooms.get(String(code || '').toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala LAN não encontrada.');
+  const player = findPlayerByToken(room, body.playerToken);
+  if (!player) throw makeError(403, 'INVALID_PLAYER_TOKEN', 'Token de jogador inválido.');
+  if (!room.drawOfferBy || room.drawOfferBy === player.color) {
+    throw makeError(400, 'NO_DRAW_OFFER', 'Não há proposta de empate pendente.');
+  }
+  room.drawOfferBy = null;
+  if (body.accept) {
+    endRoomGame(room, 'draw', 'DRAW_AGREED');
+  } else {
+    broadcastRoom(room, 'room_update', { drawDeclinedBy: player.color });
+  }
+  return { accepted: Boolean(body.accept), room: buildPublicRoomInfo(room) };
+}
+
+export function requestRoomTakeback(code, body = {}) {
+  const room = rooms.get(String(code || '').toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala LAN não encontrada.');
+  const player = findPlayerByToken(room, body.playerToken);
+  if (!player) throw makeError(403, 'INVALID_PLAYER_TOKEN', 'Token de jogador inválido.');
+  if (room.status !== 'PLAYING' || room.stateSnapshots.length === 0) {
+    throw makeError(400, 'CANNOT_TAKEBACK', 'Não há lance anterior para voltar.');
+  }
+  room.takebackBy = player.color;
+  broadcastRoom(room, 'takeback_offer', { byColor: player.color });
+  return { room: buildPublicRoomInfo(room) };
+}
+
+export function respondRoomTakeback(code, body = {}) {
+  const room = rooms.get(String(code || '').toUpperCase());
+  if (!room) throw makeError(404, 'ROOM_NOT_FOUND', 'Sala LAN não encontrada.');
+  const player = findPlayerByToken(room, body.playerToken);
+  if (!player) throw makeError(403, 'INVALID_PLAYER_TOKEN', 'Token de jogador inválido.');
+  if (!room.takebackBy || room.takebackBy === player.color) {
+    throw makeError(400, 'NO_TAKEBACK', 'Não há pedido de volta de lance pendente.');
+  }
+  room.takebackBy = null;
+  if (body.accept && room.stateSnapshots.length > 0) {
+    room.state = room.stateSnapshots.pop();
+    room.clocks.lastTickAt = Date.now();
+  }
+  broadcastRoom(room, 'room_update', { takebackAccepted: Boolean(body.accept) });
+  return { accepted: Boolean(body.accept), room: buildPublicRoomInfo(room) };
+}
+
 export function leaveRoom(code, body = {}) {
   const roomCode = String(code || '').toUpperCase();
   const room = rooms.get(roomCode);
@@ -425,3 +565,25 @@ export function leaveRoom(code, body = {}) {
 
   return { left: true, code: roomCode };
 }
+
+defaultSocialHub.registerRoomProvider('CHECKERS', () =>
+  Array.from(rooms.values())
+    .filter((room) => room.status !== 'CLOSED')
+    .map((room) => {
+      const wWins = room.players.w?.token ? Number(room.seriesWins[room.players.w.token] || 0) : 0;
+      const bWins = room.players.b?.token ? Number(room.seriesWins[room.players.b.token] || 0) : 0;
+      return {
+        code: room.code,
+        name: `${room.players.w?.name || room.players.b?.name || 'Mesa'} · Damas`,
+        mode: `${room.variant} · ${room.timeControl}`,
+        status: room.status === 'WAITING' ? 'WAITING' : 'IN_PROGRESS',
+        players: (room.players.w ? 1 : 0) + (room.players.b ? 1 : 0),
+        maxPlayers: 2,
+        spectators: room.spectators.size,
+        seriesText: wWins + bWins > 0 ? `Série ${wWins}×${bWins}` : '',
+        joinPath: `/checkers/?sala=${encodeURIComponent(room.code)}`,
+        watchPath: `/checkers/?sala=${encodeURIComponent(room.code)}&watch=1`,
+        createdAt: room.createdAt,
+      };
+    })
+);

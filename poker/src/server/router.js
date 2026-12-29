@@ -274,14 +274,15 @@ export function createRequestHandler(
           return;
         }
 
-        const roomActionMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/(join|events|action|next-hand|leave)$/);
+        const roomActionMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/(join|events|action|next-hand|leave|rebuy)$/);
         if (roomActionMatch) {
           const roomId = decodeURIComponent(roomActionMatch[1]);
           const subRoute = roomActionMatch[2];
 
           if (method === 'GET' && subRoute === 'events') {
             const playerId = url.searchParams.get('playerId');
-            roomManager.subscribeEvents(roomId, playerId, req, res);
+            const spectator = url.searchParams.get('spectator') === '1';
+            roomManager.subscribeEvents(roomId, playerId, req, res, { spectator });
             return;
           }
 
@@ -305,6 +306,13 @@ export function createRequestHandler(
           if (method === 'POST' && subRoute === 'next-hand') {
             const body = await readJsonBody(req);
             const result = roomManager.nextHand(roomId, body);
+            sendJson(res, 200, { ok: true, ...result });
+            return;
+          }
+
+          if (method === 'POST' && subRoute === 'rebuy') {
+            const body = await readJsonBody(req);
+            const result = roomManager.rebuyRoom(roomId, body);
             sendJson(res, 200, { ok: true, ...result });
             return;
           }

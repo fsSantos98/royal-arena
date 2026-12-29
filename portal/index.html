@@ -1055,6 +1055,206 @@
       cursor: pointer;
     }
 
+    /* =====================================================================
+       LIVE FRIENDS ROOMS HUB
+       ===================================================================== */
+    .live-rooms-panel {
+      margin-bottom: 28px;
+      position: relative;
+      z-index: 2;
+      background: rgba(15, 20, 31, 0.94);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+
+    .live-rooms-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .live-rooms-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .live-rooms-title-wrap h3 {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.75);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .live-rooms-title-wrap span {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .quick-create-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .quick-create-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-right: 2px;
+    }
+
+    .quick-create-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(229, 184, 92, 0.28);
+      background: rgba(229, 184, 92, 0.08);
+      color: var(--gold-bright, #f3cf7a);
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: border-color 0.16s, background-color 0.16s, transform 0.16s;
+    }
+
+    .quick-create-btn:hover {
+      border-color: var(--gold);
+      background: rgba(229, 184, 92, 0.18);
+      transform: translateY(-1px);
+    }
+
+    .live-rooms-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+      gap: 12px;
+    }
+
+    .live-room-card {
+      background: rgba(10, 13, 20, 0.72);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md, 12px);
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.18s;
+    }
+
+    .live-room-card:hover {
+      border-color: rgba(229, 184, 92, 0.42);
+    }
+
+    .live-room-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .live-room-game {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .live-room-code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-hairline);
+      border-radius: 6px;
+      padding: 2px 7px;
+    }
+
+    .live-room-name {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .live-room-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .live-room-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: auto;
+    }
+
+    .live-room-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 700;
+      text-decoration: none;
+      text-align: center;
+      transition: opacity 0.15s, border-color 0.15s;
+    }
+
+    .live-room-btn.join {
+      background: var(--gold);
+      color: #100c04;
+    }
+
+    .live-room-btn.watch {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-primary);
+    }
+
+    .live-rooms-empty {
+      grid-column: 1 / -1;
+      padding: 16px;
+      border-radius: var(--radius-sm);
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
     footer {
       margin-top: 40px;
       padding-top: 20px;
@@ -1255,14 +1455,14 @@
         <a href="/checkers/" class="nav-link">Damas</a>
         <a href="/ludo/" class="nav-link">Ludo</a>
         <a href="/pool/" class="nav-link">Sinuca 3D</a>
-        <a href="#missoes" class="nav-link">Missões</a>
+        <a href="/perfil" class="nav-link">Perfis</a>
       </nav>
 
       <div style="display:flex;align-items:center;gap:8px;">
         <button id="btn-install-pwa" class="nav-cta" type="button" hidden style="background:rgba(16,185,129,0.14);border-color:rgba(16,185,129,0.45);color:#6ee7b7;align-items:center;gap:6px;">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:-2px;margin-right:4px;"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round"/></svg>Instalar App
         </button>
-        <button id="btn-edit-profile" class="nav-cta" type="button">Editar Perfil</button>
+        <a href="/perfil" class="nav-cta" style="text-decoration:none;">Perfis &amp; Amigos</a>
       </div>
     </div>
   </header>
@@ -1293,10 +1493,14 @@
         <div class="xp-track"><div id="xp-fill" class="xp-fill"></div></div>
         <div class="xp-row">
           <div id="xp-label" class="xp-label">0 XP</div>
-          <button id="btn-ambient-music" class="music-toggle" type="button">
-            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            Som Ambiente: OFF
-          </button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button id="btn-edit-profile" class="music-toggle" type="button">Editar Local</button>
+            <a href="/perfil" class="music-toggle" style="text-decoration:none;border-color:rgba(229,184,92,0.4);color:#f3cf7a;">Compartilhar Perfil &amp; Progresso</a>
+            <button id="btn-ambient-music" class="music-toggle" type="button">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              Som Ambiente: OFF
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1320,6 +1524,29 @@
         <div class="club-stat-tile"><div class="cst-head"><span>Damas</span><span id="cs-chk-sub">ELO</span></div><strong id="cs-chk-val">1200</strong><div class="cst-bar"><div class="cst-fill" id="cs-chk-bar" style="width:40%;background:#fb7185;"></div></div></div>
         <div class="club-stat-tile"><div class="cst-head"><span>Ludo</span><span id="cs-ludo-sub">Win rate</span></div><strong id="cs-ludo-val">0%</strong><div class="cst-bar"><div class="cst-fill" id="cs-ludo-bar" style="width:0%;background:#3b82f6;"></div></div></div>
         <div class="club-stat-tile"><div class="cst-head"><span>Sinuca 3D</span><span id="cs-pool-sub">Win rate</span></div><strong id="cs-pool-val">0%</strong><div class="cst-bar"><div class="cst-fill" id="cs-pool-bar" style="width:0%;background:#2dd4bf;"></div></div></div>
+      </div>
+    </section>
+
+    <section class="panel live-rooms-panel" aria-label="Salas com Amigos ao Vivo">
+      <div class="live-rooms-header">
+        <div class="live-rooms-title-wrap">
+          <h3><span class="live-dot" aria-hidden="true"></span> Salas com Amigos ao Vivo</h3>
+          <span id="live-rooms-subtitle">Entre em uma mesa aberta, assista como espectador ou crie uma sala com link e QR Code</span>
+        </div>
+        <button id="btn-refresh-rooms" class="music-toggle" type="button">Atualizar Salas</button>
+      </div>
+
+      <div class="quick-create-bar" aria-label="Criar sala rápida">
+        <span class="quick-create-label">Criar sala:</span>
+        <a class="quick-create-btn" href="/poker/?create=1">+ Pôquer</a>
+        <a class="quick-create-btn" href="/chess/?create=1">+ Xadrez</a>
+        <a class="quick-create-btn" href="/checkers/?create=1">+ Damas</a>
+        <a class="quick-create-btn" href="/ludo/?create=1">+ Ludo</a>
+        <a class="quick-create-btn" href="/pool/?create=1">+ Sinuca 3D</a>
+      </div>
+
+      <div class="live-rooms-list" id="live-rooms-list">
+        <div class="live-rooms-empty">Verificando salas abertas nas 5 arenas...</div>
       </div>
     </section>
 
@@ -1824,8 +2051,87 @@
       document.getElementById('profile-modal').classList.remove('open');
     });
 
+    const GAME_LABELS = {
+      POKER: 'Pôquer',
+      CHESS: 'Xadrez',
+      CHECKERS: 'Damas',
+      LUDO: 'Ludo',
+      POOL: 'Sinuca 3D',
+    };
+
+    function escapeRoomHtml(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function loadLiveRooms() {
+      const listEl = document.getElementById('live-rooms-list');
+      const subEl = document.getElementById('live-rooms-subtitle');
+      if (!listEl) return;
+      try {
+        const res = await fetch('/api/arena/rooms');
+        const json = await res.json();
+        const rooms = Array.isArray(json?.rooms) ? json.rooms : [];
+        if (subEl) {
+          subEl.textContent = rooms.length
+            ? `${rooms.length} ${rooms.length === 1 ? 'sala ativa' : 'salas ativas'} agora — entre para jogar ou assista ao vivo`
+            : 'Nenhuma sala aberta no momento — crie uma mesa em 1 clique e envie o link ou QR Code';
+        }
+        if (rooms.length === 0) {
+          listEl.innerHTML = '<div class="live-rooms-empty">Nenhuma sala aberta agora. Clique em um dos botões <strong>Criar sala</strong> acima para abrir uma mesa privada de Pôquer, Xadrez, Damas, Ludo ou Sinuca 3D com link direto e QR Code.</div>';
+          return;
+        }
+        listEl.innerHTML = rooms
+          .map((room) => {
+            const gameTitle = GAME_LABELS[room.game] || room.game;
+            const statusText = room.status === 'IN_GAME' || room.status === 'PLAYING' ? 'Em jogo' : 'Aguardando';
+            const playersText = `${Number(room.players || 0)}/${Number(room.maxPlayers || 2)} jogadores`;
+            const specText = Number(room.spectators || 0) > 0 ? `· ${room.spectators} assistindo` : '';
+            const seriesBit = room.seriesText
+              ? `<span>${escapeRoomHtml(/^s[eé]rie/i.test(room.seriesText) ? room.seriesText : `Série: ${room.seriesText}`)}</span>`
+              : '';
+            const joinHref = escapeRoomHtml(room.joinPath || '/');
+            const watchHref = escapeRoomHtml(room.watchPath || room.joinPath || '/');
+            return `
+              <article class="live-room-card">
+                <div class="live-room-top">
+                  <span class="live-room-game">${escapeRoomHtml(gameTitle)} · ${escapeRoomHtml(statusText)}</span>
+                  <span class="live-room-code">${escapeRoomHtml(room.code)}</span>
+                </div>
+                <div class="live-room-name">${escapeRoomHtml(room.name || `Sala ${room.code}`)}</div>
+                <div class="live-room-meta">
+                  <span>${escapeRoomHtml(room.mode || 'Amistoso')}</span>
+                  <span>${escapeRoomHtml(playersText)} ${escapeRoomHtml(specText)}</span>
+                  ${seriesBit}
+                </div>
+                <div class="live-room-actions">
+                  <a class="live-room-btn join" href="${joinHref}">Entrar</a>
+                  <a class="live-room-btn watch" href="${watchHref}">Assistir</a>
+                </div>
+              </article>
+            `;
+          })
+          .join('');
+      } catch {
+        listEl.innerHTML = '<div class="live-rooms-empty">Não foi possível consultar as salas ao vivo agora. Use os botões acima para criar uma sala.</div>';
+      }
+    }
+
+    const refreshRoomsBtn = document.getElementById('btn-refresh-rooms');
+    if (refreshRoomsBtn) {
+      refreshRoomsBtn.addEventListener('click', () => loadLiveRooms());
+    }
+
     document.getElementById('btn-open-profile').innerHTML = AVATAR_SVGS['🦊'];
     loadSummary();
+    loadLiveRooms();
+    setInterval(() => {
+      if (!document.hidden) loadLiveRooms();
+    }, 15000);
 
     // PWA Install Prompt & Offline Banner & Service Worker
     let deferredInstallPrompt = null;
